@@ -13,6 +13,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/engines"
 	"github.com/LowBloat/LowQuery/internal/model"
 	"github.com/LowBloat/LowQuery/internal/profiles"
 )
@@ -21,6 +22,7 @@ type App struct {
 	version  string
 	profiles *profiles.Store
 	window   Window
+	emit     func(event string, data any)
 
 	mu       sync.RWMutex
 	sessions map[string]drivers.Session
@@ -43,6 +45,17 @@ func New(version string, store *profiles.Store) *App {
 
 // SetWindow connects the main window once it exists.
 func (a *App) SetWindow(w Window) { a.window = w }
+
+// SetEmitter connects the function that sends events to the interface
+// (transfer progress, for example).
+func (a *App) SetEmitter(emit func(event string, data any)) { a.emit = emit }
+
+// Emit sends an event to the interface; without an emitter it does nothing.
+func (a *App) Emit(event string, data any) {
+	if a.emit != nil {
+		a.emit(event, data)
+	}
+}
 
 func (a *App) session(id string) (drivers.Session, error) {
 	a.mu.RLock()
@@ -83,7 +96,7 @@ func isAuthFailure(e *apperr.Error) bool {
 func openWithPassword(ctx context.Context, profile model.ConnectionProfile, password *string) (drivers.Session, error) {
 	// SQLite files and Windows-authenticated SQL Server need no password.
 	if profile.Engine == model.SQLite || (profile.Engine == model.SQLServer && profile.WindowsAuth) {
-		return openSession(ctx, profile, nil)
+		return engines.Open(ctx, profile, nil)
 	}
 	provided := password != nil
 	if password == nil {
@@ -93,7 +106,7 @@ func openWithPassword(ctx context.Context, profile model.ConnectionProfile, pass
 		return nil, apperr.New(apperr.PasswordRequired, "Enter the password.")
 	}
 	hadPassword := password != nil
-	s, err := openSession(ctx, profile, password)
+	s, err := engines.Open(ctx, profile, password)
 	if err != nil && !provided {
 		if e := apperr.From(err); isAuthFailure(e) {
 			msg := "Enter the password."

@@ -1,4 +1,5 @@
-package app
+// Package engines opens a session with the driver of a profile's engine.
+package engines
 
 import (
 	"context"
@@ -15,8 +16,8 @@ import (
 	"github.com/LowBloat/LowQuery/internal/model"
 )
 
-// openSession connects with the driver of the profile's engine.
-func openSession(ctx context.Context, p model.ConnectionProfile, password *string) (drivers.Session, error) {
+// Open connects with the driver of the profile's engine.
+func Open(ctx context.Context, p model.ConnectionProfile, password *string) (drivers.Session, error) {
 	// Each case returns through a typed variable so a nil *Session never
 	// becomes a non-nil interface.
 	switch p.Engine {
