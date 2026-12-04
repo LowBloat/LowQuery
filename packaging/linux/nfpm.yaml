@@ -1,0 +1,57 @@
+# .deb and .rpm of LowQuery, built by packaging/linux/build.sh with nfpm from
+# the repository root. VERSION comes from the environment.
+#
+# Same package name and files as the Tauri packages (0.5.x), so `dpkg -i` and
+# `rpm -U` (what their updater runs) upgrade a Tauri install in place.
+name: low-query
+arch: amd64
+platform: linux
+version: ${VERSION}
+version_schema: none
+maintainer: LowBloat
+vendor: LowBloat
+homepage: https://github.com/LowBloat/LowQuery
+license: AGPL-3.0-only
+section: devel
+priority: optional
+description: |-
+  Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis and Apache Cassandra
+  LowQuery is a lightweight SQL client for people who work with multiple databases, with a native driver for each one.
+
+contents:
+  - src: build/linux/lowquery
+    dst: /usr/bin/lowquery
+    file_info:
+      mode: 0755
+  - src: packaging/linux/LowQuery.desktop
+    dst: /usr/share/applications/LowQuery.desktop
+    file_info:
+      mode: 0644
+  - src: packaging/icons/32x32.png
+    dst: /usr/share/icons/hicolor/32x32/apps/lowquery.png
+    file_info:
+      mode: 0644
+  - src: packaging/icons/128x128.png
+    dst: /usr/share/icons/hicolor/128x128/apps/lowquery.png
+    file_info:
+      mode: 0644
+  # The Tauri packages put the 256 px icon here.
+  - src: packaging/icons/128x128@2x.png
+    dst: /usr/share/icons/hicolor/256x256@2/apps/lowquery.png
+    file_info:
+      mode: 0644
+
+overrides:
+  deb:
+    depends:
+      - libwebkit2gtk-4.1-0
+      - libgtk-3-0
+  rpm:
+    depends:
+      - libwebkit2gtk-4.1.so.0()(64bit)
+      - libgtk-3.so.0()(64bit)
+
+rpm:
+  summary: Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis and Apache Cassandra
+  group: Development/Tools
+  compression: gzip

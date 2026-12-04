@@ -1,0 +1,2 @@
+# Shell scripts run in Git Bash and on Linux/macOS runners: keep LF.
+*.sh text eol=lf

@@ -21,7 +21,10 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "bun test",
     "tauri": "tauri",
-    "version:check": "bun scripts/check-version.mjs"
+    "version:check": "bun scripts/check-version.mjs",
+    "package:windows": "bash packaging/windows/build.sh",
+    "package:linux": "bash packaging/linux/build.sh",
+    "package:macos": "bash packaging/macos/build.sh"
   },
   "dependencies": {
     "@codeatlasdev/ui": "^4.5.0",

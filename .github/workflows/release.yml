@@ -19,9 +19,12 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  CARGO_TERM_COLOR: always
   RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
 
+# Every platform builds the Go app with the scripts in packaging/, which CI
+# also runs (and tests upgrades of the Tauri builds with). The updater files
+# (setup, .app.tar.gz, AppImage, .deb, .rpm) get a .sig made with the Tauri
+# updater key, so Tauri installs (0.5.x) and Go installs both accept them.
 jobs:
   verify:
     name: Check version
@@ -49,118 +52,74 @@ jobs:
     runs-on: windows-2022
     env:
       VERSION: ${{ needs.verify.outputs.version }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
+      # The packaging scripts are bash: keep their LF line endings.
+      - run: git config --global core.autocrlf false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.RELEASE_TAG }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - run: bun install --frozen-lockfile
-      - name: Build with Tauri
-        run: bun run tauri build
-      - name: Collect installers and portable build
-        shell: pwsh
-        run: |
-          New-Item -ItemType Directory -Force -Path "out" | Out-Null
-
-          $nsis = Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" | Select-Object -First 1
-          if (-not $nsis) { throw "NSIS installer not found." }
-          Copy-Item $nsis.FullName "out/LowQuery-$env:VERSION-windows-x64-setup.exe"
-          Copy-Item "$($nsis.FullName).sig" "out/LowQuery-$env:VERSION-windows-x64-setup.exe.sig"
-
-          $msi = Get-ChildItem "src-tauri/target/release/bundle/msi/*.msi" | Select-Object -First 1
-          if ($msi) {
-            Copy-Item $msi.FullName "out/LowQuery-$env:VERSION-windows-x64.msi"
-            Copy-Item "$($msi.FullName).sig" "out/LowQuery-$env:VERSION-windows-x64.msi.sig"
-          }
-
-          $portable = "out/LowQuery-$env:VERSION-windows-x64-portable"
-          New-Item -ItemType Directory -Force -Path $portable | Out-Null
-          Copy-Item "src-tauri/target/release/lowquery.exe" "$portable/LowQuery.exe"
-          Copy-Item README.md, LICENSE $portable
-          Compress-Archive -Path "$portable/*" -DestinationPath "$portable.zip" -Force
-          Remove-Item -Recurse -Force $portable
-
-          Get-ChildItem out -File -Exclude *.sig | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-            "$hash  $($_.Name)" | Set-Content "$($_.FullName).sha256" -Encoding ascii -NoNewline
-          }
+      - run: bun run build
+      - name: Build the setup and the portable zip
+        shell: bash
+        run: bash packaging/windows/build.sh
+      - name: Sign the setup for the updater
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: go run ./tools/updatesign -app-version "$VERSION" "build/release/LowQuery-${VERSION}-windows-x64-setup.exe"
+      - name: Checksums
+        shell: bash
+        run: source packaging/common.sh && write_checksums build/release && ls -l build/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lowquery-windows
-          path: out/*
+          path: build/release/*
           if-no-files-found: error
 
   linux:
     name: Linux x64
     needs: [verify, checks]
+    # The oldest supported base, as for the Tauri builds: the AppImage needs
+    # its glibc or newer.
     runs-on: ubuntu-22.04
     env:
       VERSION: ${{ needs.verify.outputs.version }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.RELEASE_TAG }}
-      - name: Install system libraries (WebKitGTK)
+      - name: Install system libraries (GTK 3, WebKitGTK 4.1)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev libappindicator3-dev \
-            librsvg2-dev patchelf libjavascriptcoregtk-4.1-dev libsoup-3.0-dev
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
       - run: bun install --frozen-lockfile
-      - name: Build with Tauri
-        run: bun run tauri build
-      - name: Collect packages and portable build
-        shell: bash
+      - run: bun run build
+      - name: Build the .deb, .rpm, AppImage and portable tarball
+        run: bash packaging/linux/build.sh
+      - name: Build the Arch package (makepkg in an Arch container)
+        run: bash packaging/arch/build.sh
+      - name: Sign the packages for the updater
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         run: |
-          set -euo pipefail
-          mkdir -p out
-          bundle=src-tauri/target/release/bundle
-          # Each package keeps its updater signature: .deb and .rpm installs
-          # update themselves through dpkg/rpm.
-          deb="$(find $bundle/deb -name '*.deb' | head -n 1)"
-          cp "$deb" "out/LowQuery-${VERSION}-linux-x64.deb"
-          cp "$deb.sig" "out/LowQuery-${VERSION}-linux-x64.deb.sig"
-          rpm="$(find $bundle/rpm -name '*.rpm' | head -n 1)"
-          cp "$rpm" "out/LowQuery-${VERSION}-linux-x64.rpm"
-          cp "$rpm.sig" "out/LowQuery-${VERSION}-linux-x64.rpm.sig"
-          appimage="$(find $bundle/appimage -name '*.AppImage' | head -n 1)"
-          cp "$appimage" "out/LowQuery-${VERSION}-linux-x64.AppImage"
-          cp "$appimage.sig" "out/LowQuery-${VERSION}-linux-x64.AppImage.sig"
-
-          portable="out/LowQuery-${VERSION}-linux-x64-portable"
-          mkdir -p "$portable"
-          cp src-tauri/target/release/lowquery "$portable/LowQuery"
-          chmod +x "$portable/LowQuery"
-          cp README.md LICENSE "$portable/"
-          tar -czf "$portable.tar.gz" -C "$portable" .
-          rm -rf "$portable"
-
-          # Native Arch Linux package (pacman -U), built with makepkg in an
-          # Arch container from the binary compiled above.
-          arch_build="$PWD/arch-build"
-          mkdir -p "$arch_build"
-          cp src-tauri/target/release/lowquery "$arch_build/lowquery"
-          cp src-tauri/icons/128x128.png "$arch_build/lowquery.png"
-          cp packaging/arch/lowquery.desktop "$arch_build/lowquery.desktop"
-          python3 .github/scripts/render_pkgbuild.py local "$VERSION" "$arch_build"
-          docker run --rm -v "$arch_build":/workspace -w /workspace archlinux:base-devel bash -c "
-            useradd -m builder && chown -R builder:builder /workspace &&
-            su builder -c 'makepkg -f --nodeps'
-          "
-          cp "$(find "$arch_build" -name '*.pkg.tar.zst' | head -n 1)" "out/LowQuery-${VERSION}-linux-x86_64.pkg.tar.zst"
-          sudo rm -rf "$arch_build"
-
-          (cd out && for f in *; do [[ "$f" == *.sig ]] || sha256sum "$f" > "$f.sha256"; done)
+          go run ./tools/updatesign -app-version "$VERSION"             "build/release/LowQuery-${VERSION}-linux-x64.deb"             "build/release/LowQuery-${VERSION}-linux-x64.rpm"             "build/release/LowQuery-${VERSION}-linux-x64.AppImage"
+      - name: Checksums
+        run: source packaging/common.sh && write_checksums build/release && ls -l build/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lowquery-linux
-          path: out/*
+          path: build/release/*
           if-no-files-found: error
 
   macos:
@@ -169,34 +128,29 @@ jobs:
     runs-on: macos-15
     env:
       VERSION: ${{ needs.verify.outputs.version }}
-      TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-      TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.RELEASE_TAG }}
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          go-version-file: go.mod
       - run: bun install --frozen-lockfile
-      - name: Build with Tauri (universal)
-        run: bun run tauri build --target universal-apple-darwin
-      - name: Collect DMG and updater bundle
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          dmg=$(find src-tauri/target/universal-apple-darwin/release/bundle/dmg -name '*.dmg' | head -n 1)
-          cp "$dmg" "out/LowQuery-${VERSION}-macos-universal.dmg"
-          tarball=$(find src-tauri/target/universal-apple-darwin/release/bundle/macos -name '*.app.tar.gz' | head -n 1)
-          cp "$tarball" "out/LowQuery-${VERSION}-macos-universal.app.tar.gz"
-          cp "$tarball.sig" "out/LowQuery-${VERSION}-macos-universal.app.tar.gz.sig"
-          (cd out && for f in *; do [[ "$f" == *.sig ]] || shasum -a 256 "$f" > "$f.sha256"; done)
+      - run: bun run build
+      - name: Build LowQuery.app, the DMG and the updater bundle
+        run: bash packaging/macos/build.sh
+      - name: Sign the updater bundle
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: go run ./tools/updatesign -app-version "$VERSION" "build/release/LowQuery-${VERSION}-macos-universal.app.tar.gz"
+      - name: Checksums
+        run: source packaging/common.sh && write_checksums build/release && ls -l build/release
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: lowquery-macos
-          path: out/*
+          path: build/release/*
           if-no-files-found: error
 
   publish:

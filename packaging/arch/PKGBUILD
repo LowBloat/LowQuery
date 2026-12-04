@@ -16,7 +16,7 @@ options=('!strip')
 source=(
     "lowquery-${pkgver}.tar.gz::https://github.com/LowBloat/LowQuery/releases/download/v${pkgver}/LowQuery-${pkgver}-linux-x64-portable.tar.gz"
     "lowquery.desktop::https://raw.githubusercontent.com/LowBloat/LowQuery/v${pkgver}/packaging/arch/lowquery.desktop"
-    "lowquery.png::https://raw.githubusercontent.com/LowBloat/LowQuery/v${pkgver}/src-tauri/icons/128x128.png"
+    "lowquery.png::https://raw.githubusercontent.com/LowBloat/LowQuery/v${pkgver}/packaging/icons/128x128.png"
 )
 sha256sums=('__SHA256_PORTABLE__' '__SHA256_DESKTOP__' '__SHA256_ICON__')
 

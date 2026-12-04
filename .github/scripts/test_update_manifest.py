@@ -11,7 +11,6 @@ class ManifestTest(unittest.TestCase):
             assets = Path(tmp)
             for name in [
                 "LowQuery-1.2.3-windows-x64-setup.exe",
-                "LowQuery-1.2.3-windows-x64.msi",
                 "LowQuery-1.2.3-macos-universal.app.tar.gz",
                 "LowQuery-1.2.3-linux-x64.AppImage",
                 "LowQuery-1.2.3-linux-x64.deb",
@@ -25,12 +24,13 @@ class ManifestTest(unittest.TestCase):
         self.assertEqual(
             sorted(doc["platforms"]),
             ["darwin-aarch64", "darwin-x86_64", "linux-x86_64-appimage", "linux-x86_64-deb",
-             "linux-x86_64-rpm", "windows-x86_64", "windows-x86_64-msi", "windows-x86_64-nsis"],
+             "linux-x86_64-rpm", "windows-x86_64", "windows-x86_64-nsis"],
         )
         self.assertNotIn("linux-x86_64", doc["platforms"])
         self.assertTrue(doc["platforms"]["linux-x86_64-deb"]["url"].endswith("/LowQuery-1.2.3-linux-x64.deb"))
         self.assertTrue(doc["platforms"]["linux-x86_64-rpm"]["url"].endswith("/LowQuery-1.2.3-linux-x64.rpm"))
-        self.assertEqual(doc["platforms"]["windows-x86_64-msi"]["signature"], "sig-LowQuery-1.2.3-windows-x64.msi")
+        self.assertNotIn("windows-x86_64-msi", doc["platforms"])
+        self.assertEqual(doc["platforms"]["windows-x86_64-nsis"]["signature"], "sig-LowQuery-1.2.3-windows-x64-setup.exe")
         self.assertTrue(doc["platforms"]["windows-x86_64"]["url"].endswith("/v1.2.3/LowQuery-1.2.3-windows-x64-setup.exe"))
 
     def test_unsigned_assets_are_skipped(self):

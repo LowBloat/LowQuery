@@ -38,7 +38,7 @@ def render_release(version, assets, root=ROOT):
             "__VERSION__": version,
             "__SHA256_PORTABLE__": sha256(assets / f"LowQuery-{version}-linux-x64-portable.tar.gz"),
             "__SHA256_DESKTOP__": sha256(root / "packaging/arch/lowquery.desktop"),
-            "__SHA256_ICON__": sha256(root / "src-tauri/icons/128x128.png"),
+            "__SHA256_ICON__": sha256(root / "packaging/icons/128x128.png"),
         },
     )
 

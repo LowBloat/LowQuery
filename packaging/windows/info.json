@@ -1,0 +1,18 @@
+{
+	"fixed": {
+		"file_version": "@VERSION@",
+		"product_version": "@VERSION@"
+	},
+	"info": {
+		"0409": {
+			"CompanyName": "LowBloat",
+			"FileDescription": "LowQuery",
+			"FileVersion": "@VERSION@",
+			"InternalName": "lowquery",
+			"LegalCopyright": "Copyright © 2026 LowBloat. Licensed under AGPL-3.0-only.",
+			"OriginalFilename": "lowquery.exe",
+			"ProductName": "LowQuery",
+			"ProductVersion": "@VERSION@"
+		}
+	}
+}

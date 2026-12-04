@@ -7,4 +7,4 @@ Terminal=false
 Type=Application
 Categories=Development;Database;
 Keywords=sql;database;postgresql;oracle;mysql;mariadb;sqlserver;sqlite;redis;cassandra;
-StartupWMClass=LowQuery
+StartupWMClass=lowquery

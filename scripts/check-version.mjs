@@ -1,30 +1,39 @@
 // Usage: bun scripts/check-version.mjs [vX.Y.Z]
-// Fails when the version-bearing files disagree, or differ from the given tag.
-import { appendFileSync, readFileSync } from "node:fs";
+// The app version lives in package.json (main.go embeds it; the packaging
+// scripts read it). Fails when it is not X.Y.Z, when the Tauri files that are
+// still around disagree with it, or when it differs from the given tag.
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 
-const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+const path = (file) => new URL(`../${file}`, import.meta.url);
+const read = (file) => readFileSync(path(file), "utf8");
 
-const versions = [
-	{ path: "package.json", version: JSON.parse(read("package.json")).version },
-	{ path: "src-tauri/tauri.conf.json", version: JSON.parse(read("src-tauri/tauri.conf.json")).version },
-	{
-		path: "src-tauri/Cargo.toml",
+const versions = [{ file: "package.json", version: JSON.parse(read("package.json")).version }];
+// Optional while the Tauri sources remain in the repository.
+if (existsSync(path("src-tauri/tauri.conf.json")))
+	versions.push({ file: "src-tauri/tauri.conf.json", version: JSON.parse(read("src-tauri/tauri.conf.json")).version });
+if (existsSync(path("src-tauri/Cargo.toml")))
+	versions.push({
+		file: "src-tauri/Cargo.toml",
 		version: /^\[package\][\s\S]*?^version\s*=\s*"([^"]+)"/m.exec(read("src-tauri/Cargo.toml"))?.[1],
-	},
-];
+	});
 
-for (const { path, version } of versions) console.log(`${String(version).padEnd(10)} ${path}`);
+for (const { file, version } of versions) console.log(`${String(version).padEnd(10)} ${file}`);
 
-const distinct = [...new Set(versions.map((v) => v.version))];
-if (distinct.length !== 1 || !distinct[0]) {
-	console.error("Version files disagree. Update package.json, src-tauri/tauri.conf.json and src-tauri/Cargo.toml together.");
+const version = versions[0].version;
+// The Windows setup and the release tags need a plain X.Y.Z.
+if (!/^\d+\.\d+\.\d+$/.test(String(version))) {
+	console.error(`package.json version ${version} is not X.Y.Z.`);
+	process.exit(1);
+}
+if (versions.some((v) => v.version !== version)) {
+	console.error("Version files disagree. Update them together with package.json.");
 	process.exit(1);
 }
 
 const tag = process.argv[2];
-if (tag && tag !== `v${distinct[0]}`) {
-	console.error(`Tag ${tag} does not match version ${distinct[0]}.`);
+if (tag && tag !== `v${version}`) {
+	console.error(`Tag ${tag} does not match version ${version}.`);
 	process.exit(1);
 }
 
-if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version=${distinct[0]}\n`);
+if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `version=${version}\n`);

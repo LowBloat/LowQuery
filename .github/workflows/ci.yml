@@ -115,6 +115,165 @@ jobs:
           grep -q '"serverInfo"' mcp-out.txt
           grep -q '"list_connections"' mcp-out.txt
 
+  # The release files, built with the release scripts, and upgrades from the
+  # last Tauri release the way its updater installs them. The packages get a
+  # version above every Tauri release, so the setup, dpkg and rpm do a real
+  # upgrade; the app inside still reports package.json's version.
+  windows-setup:
+    name: Windows setup (upgrade from Tauri)
+    runs-on: windows-2022
+    timeout-minutes: 30
+    env:
+      VERSION: "99.0.0"
+      TAURI_RELEASE: v0.5.7
+    steps:
+      # The packaging scripts are bash: keep their LF line endings.
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Build the setup and the portable zip
+        shell: bash
+        run: bash packaging/windows/build.sh
+      - name: Download the Tauri setup
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "$TAURI_RELEASE" --repo "$GITHUB_REPOSITORY" --dir tauri \
+            --pattern "LowQuery-${TAURI_RELEASE#v}-windows-x64-setup.exe"
+      - name: Upgrade a Tauri install, uninstall, install fresh
+        shell: pwsh
+        run: |
+          ./packaging/test/windows-upgrade.ps1 `
+            -TauriSetup (Resolve-Path "tauri/LowQuery-$($env:TAURI_RELEASE.TrimStart('v'))-windows-x64-setup.exe") `
+            -Setup (Resolve-Path "build/release/LowQuery-$env:VERSION-windows-x64-setup.exe") `
+            -BuiltExe (Resolve-Path build/windows/lowquery.exe) `
+            -Version $env:VERSION
+      - name: Portable copy answers MCP
+        shell: bash
+        run: |
+          mkdir -p portable
+          powershell.exe -NoProfile -Command "Expand-Archive -Path 'build/release/LowQuery-${VERSION}-windows-x64-portable.zip' -DestinationPath portable"
+          ls portable
+          bash packaging/test/mcp-smoke.sh portable/LowQuery.exe
+
+  linux-packages:
+    name: Linux packages (upgrade from Tauri)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      VERSION: "99.0.0"
+      TAURI_RELEASE: v0.5.7
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Install system libraries (GTK 3, WebKitGTK 4.1)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Build the .deb, .rpm, AppImage and portable tarball
+        run: bash packaging/linux/build.sh
+      - name: Download the Tauri packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${TAURI_RELEASE#v}"
+          gh release download "$TAURI_RELEASE" --repo "$GITHUB_REPOSITORY" --dir tauri \
+            --pattern "LowQuery-$v-linux-x64.deb" --pattern "LowQuery-$v-linux-x64.rpm"
+      - name: Package name and files match the Tauri package
+        run: |
+          set -euo pipefail
+          old="tauri/LowQuery-${TAURI_RELEASE#v}-linux-x64.deb"
+          new="build/release/LowQuery-${VERSION}-linux-x64.deb"
+          test "$(dpkg-deb -f "$old" Package)" = "$(dpkg-deb -f "$new" Package)"
+          files() { dpkg-deb -c "$1" | awk '{print $6}' | sed -E 's|^\.?/?|/|' | grep -v '/$' | sort; }
+          diff <(files "$old") <(files "$new")
+          dpkg-deb -I "$new"
+      - name: dpkg -i upgrades the Tauri .deb
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y "./tauri/LowQuery-${TAURI_RELEASE#v}-linux-x64.deb"
+          test "$(dpkg-query -W -f='${Version}' low-query)" = "${TAURI_RELEASE#v}"
+          # What the Tauri updater runs (through pkexec).
+          sudo dpkg -i "build/release/LowQuery-${VERSION}-linux-x64.deb"
+          test "$(dpkg-query -W -f='${Version}' low-query)" = "$VERSION"
+          cmp /usr/bin/lowquery build/linux/lowquery
+          dpkg-query -S "$(readlink -f /usr/bin/lowquery)"
+          test -f /usr/share/applications/LowQuery.desktop
+          # No display: `lowquery mcp` must not need one.
+          env -u DISPLAY -u WAYLAND_DISPLAY bash packaging/test/mcp-smoke.sh /usr/bin/lowquery
+      - name: rpm -U upgrades the Tauri .rpm (Fedora)
+        run: |
+          docker run --rm -v "$PWD:/src:ro" -w /src -e VERSION -e TAURI_RELEASE fedora:44 bash -euo pipefail -c '
+            dnf install -y --setopt=install_weak_deps=False "./tauri/LowQuery-${TAURI_RELEASE#v}-linux-x64.rpm"
+            test "$(rpm -q --qf "%{VERSION}" low-query)" = "${TAURI_RELEASE#v}"
+            rpm -U "build/release/LowQuery-${VERSION}-linux-x64.rpm"
+            test "$(rpm -q --qf "%{VERSION}" low-query)" = "$VERSION"
+            test "$(sha256sum < /usr/bin/lowquery)" = "$(sha256sum < build/linux/lowquery)"
+            rpm -qf "$(readlink -f /usr/bin/lowquery)"
+            bash packaging/test/mcp-smoke.sh /usr/bin/lowquery
+          '
+      - name: AppImage answers MCP
+        run: |
+          file "build/release/LowQuery-${VERSION}-linux-x64.AppImage"
+          # No FUSE on the runner: the AppImage runtime extracts itself instead.
+          APPIMAGE_EXTRACT_AND_RUN=1 env -u DISPLAY -u WAYLAND_DISPLAY \
+            bash packaging/test/mcp-smoke.sh "build/release/LowQuery-${VERSION}-linux-x64.AppImage"
+      - name: Portable tarball answers MCP
+        run: |
+          mkdir portable
+          tar -xzf "build/release/LowQuery-${VERSION}-linux-x64-portable.tar.gz" -C portable
+          ls -l portable
+          env -u DISPLAY -u WAYLAND_DISPLAY bash packaging/test/mcp-smoke.sh portable/LowQuery
+
+  macos-app:
+    name: macOS universal app
+    runs-on: macos-15
+    # macOS runners can queue for long: build and check the bundle, no DMG.
+    timeout-minutes: 30
+    env:
+      VERSION: "99.0.0"
+      MACOS_DMG: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+      - name: Build LowQuery.app and the updater bundle
+        run: bash packaging/macos/build.sh
+      - name: Bundle matches the Tauri one
+        run: |
+          set -euo pipefail
+          app=build/macos/LowQuery.app
+          plist="$app/Contents/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$plist")" = dev.lowbloat.lowquery
+          test "$(plutil -extract CFBundleExecutable raw "$plist")" = lowquery
+          test "$(plutil -extract CFBundleIconFile raw "$plist")" = icon.icns
+          test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          test -f "$app/Contents/Resources/icon.icns"
+          lipo "$app/Contents/MacOS/lowquery" -verify_arch arm64 x86_64
+          codesign --verify --deep --strict "$app"
+          codesign -dv "$app" 2>&1 | grep 'Signature=adhoc'
+          # The Tauri updater drops the first path component of every entry.
+          tar -tzf "build/release/LowQuery-${VERSION}-macos-universal.app.tar.gz" > entries.txt
+          head -n 5 entries.txt
+          if grep -v '^LowQuery\.app/' entries.txt; then exit 1; fi
+      - name: lowquery mcp answers
+        run: bash packaging/test/mcp-smoke.sh build/macos/LowQuery.app/Contents/MacOS/lowquery
+
   lint:
     name: Rust format and lint
     runs-on: ubuntu-22.04
@@ -438,41 +597,25 @@ jobs:
       - name: Export and import round trip
         run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml cassandra_export_import -- --ignored --test-threads=1
 
-  # Builds the native Arch package the release publishes. Manual runs only:
-  # it compiles the whole app, which pull requests do not need.
+  # Builds the native Arch package the release publishes, from the Go build.
+  # Manual runs only: pull requests do not need the Arch container.
   arch-package:
     name: Arch Linux package
     if: github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-22.04
-    timeout-minutes: 60
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - name: Install system libraries (WebKitGTK)
+      - name: Install system libraries (GTK 3, WebKitGTK 4.1)
         run: |
           sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libdbus-1-dev libappindicator3-dev \
-            librsvg2-dev patchelf libjavascriptcoregtk-4.1-dev libsoup-3.0-dev
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev librsvg2-dev
       - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          workspaces: src-tauri
-          key: arch
+          go-version-file: go.mod
       - run: bun install --frozen-lockfile
-      - run: bun run tauri build --no-bundle
+      - run: bun run build
+      - run: bash packaging/linux/build.sh
       - name: makepkg in an Arch container
-        shell: bash
-        run: |
-          set -euo pipefail
-          version=$(node -p "require('./package.json').version")
-          arch_build="$PWD/arch-build"
-          mkdir -p "$arch_build"
-          cp src-tauri/target/release/lowquery "$arch_build/lowquery"
-          cp src-tauri/icons/128x128.png "$arch_build/lowquery.png"
-          cp packaging/arch/lowquery.desktop "$arch_build/lowquery.desktop"
-          python3 .github/scripts/render_pkgbuild.py local "$version" "$arch_build"
-          docker run --rm -v "$arch_build":/workspace -w /workspace archlinux:base-devel bash -c "
-            useradd -m builder && chown -R builder:builder /workspace &&
-            su builder -c 'makepkg -f --nodeps' &&
-            pacman -Qip *.pkg.tar.zst && pacman -Qlp *.pkg.tar.zst
-          "
+        run: bash packaging/arch/build.sh
