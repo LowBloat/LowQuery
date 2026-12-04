@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/app"
 	"github.com/LowBloat/LowQuery/internal/mcp"
+	"github.com/LowBloat/LowQuery/internal/menubar"
 	"github.com/LowBloat/LowQuery/internal/profiles"
 )
 
@@ -100,6 +102,17 @@ func main() {
 	backend.SetWindow(frame)
 	backend.SetQuit(wails.Quit)
 	backend.SetEmitter(func(event string, data any) { wails.Event.Emit(event, data) })
+	// macOS has a global menu bar: the page describes its menus and Go
+	// builds them. Until it does, the bar holds only the standard menus, not
+	// Wails' default one with Reload and developer tools. Windows and Linux
+	// keep the menus the page draws in its title bar.
+	if runtime.GOOS == "darwin" {
+		bar := menubar.New(wails.Menu.SetApplicationMenu, func(id string) {
+			backend.Emit(app.MenuEvent, app.MenuClick{ID: id})
+		})
+		bar.Set(app.BuildMenuBar("LowQuery", app.MenuBarDescription{}))
+		backend.SetMenuBar(bar.Set)
+	}
 	time.AfterFunc(firstShowFallback, frame.showFirstTime)
 
 	if err := wails.Run(); err != nil {

@@ -5,6 +5,7 @@ import { colorScheme } from "@codeatlasdev/ui";
 import { mount } from "svelte";
 import App from "./App.svelte";
 import { isDesktop } from "./lib/host";
+import { importLegacyStorage } from "./lib/legacy-storage";
 
 colorScheme.init();
 
@@ -15,5 +16,9 @@ if (import.meta.env.DEV && !isDesktop) {
 	installDevMock();
 	if (new URLSearchParams(location.search).has("demo")) setupDemo();
 }
+
+// First start after the Tauri builds: carry over their drafts and
+// preferences before the workspace reads them.
+await importLegacyStorage();
 
 mount(App, { target: document.getElementById("app")! });

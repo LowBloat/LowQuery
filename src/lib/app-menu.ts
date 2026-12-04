@@ -48,10 +48,65 @@ export function accelerator(shortcut: string | undefined): string | undefined {
 	return shortcut?.replace(/^Ctrl\+/, "CmdOrCtrl+");
 }
 
+/** An entry of the menu bar description the backend receives (set_app_menu). */
+export type NativeMenuEntry = { separator: true } | { id: string; label: string; accelerator?: string; disabled?: boolean; checked?: boolean };
+
+export interface NativeMenuBar {
+	about: { id: string; label: string };
+	menus: { label: string; entries: NativeMenuEntry[] }[];
+}
+
+/** The description of `menus` for the backend, and the action of each entry
+ * id. Ids are the menu id and the label, so a click that crosses a rebuild
+ * (an entry added or removed above) still runs the entry it was meant for.
+ * Disabled entries have no action. */
+export function describeNativeMenu(menus: AppMenu[], about: MenuItem): { bar: NativeMenuBar; actions: Map<string, () => unknown> } {
+	const actions = new Map<string, () => unknown>();
+	const id = (base: string) => {
+		let out = base;
+		for (let n = 2; actions.has(out); n++) out = `${base}#${n}`;
+		return out;
+	};
+	const bar: NativeMenuBar = {
+		about: { id: "about", label: about.label },
+		menus: menus.map((menu) => ({
+			label: menu.label,
+			entries: menu.entries.map((entry): NativeMenuEntry => {
+				if (isSeparator(entry)) return { separator: true };
+				const entryId = id(`${menu.id}/${entry.label}`);
+				// Reserve the id even when disabled, so ids do not shift.
+				actions.set(entryId, entry.disabled ? () => {} : entry.action);
+				const out: NativeMenuEntry = { id: entryId, label: entry.label };
+				const keys = accelerator(entry.shortcut);
+				if (keys) out.accelerator = keys;
+				if (entry.disabled) out.disabled = true;
+				if (entry.checked !== undefined) out.checked = entry.checked;
+				return out;
+			}),
+		})),
+	};
+	actions.set("about", about.action);
+	return { bar, actions };
+}
+
+let menuActions = new Map<string, () => unknown>();
+let menuListener: Promise<unknown> | null = null;
+
+/** Runs the action of the entry chosen in the native menu bar. */
+export function runNativeMenuAction(id: string, actions = menuActions): void {
+	const action = actions.get(id);
+	if (action) void Promise.resolve(action()).catch((e) => console.error(`Menu action ${id} failed:`, e));
+}
+
 /** Replaces the macOS menu bar: an application menu (About, Hide, Quit), the
  * standard Edit menu so Command+C and friends keep working in text fields,
- * `menus`, and the standard Window menu.
- *
- * TODO(go-wails): Wails builds menus on the Go side; until the backend takes
- * the menu description, macOS keeps the default menu bar. */
-export async function setNativeAppMenu(_menus: AppMenu[], _about: MenuItem): Promise<void> {}
+ * `menus`, and the standard Window menu. The backend builds the native menus
+ * and reports clicks as the `app-menu` event with the entry's id. */
+export async function setNativeAppMenu(menus: AppMenu[], about: MenuItem): Promise<void> {
+	const { invoke, listen } = await import("./host");
+	const { bar, actions } = describeNativeMenu(menus, about);
+	menuActions = actions;
+	menuListener ??= listen<{ id: string }>("app-menu", (e) => runNativeMenuAction(e.payload.id));
+	await menuListener;
+	await invoke("set_app_menu", { about: bar.about, menus: bar.menus });
+}

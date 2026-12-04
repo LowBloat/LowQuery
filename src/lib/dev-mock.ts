@@ -642,12 +642,26 @@ export function installDevMock() {
 				return { rows: 1834, skippedColumns: ["observação"] };
 			case "transfer_cancel":
 				return null;
+			case "update_policy":
+				return { channel: "portable", canInstall: false, target: null };
+			case "update_check":
+				return null;
+			case "update_download":
+				await new Promise((r) => setTimeout(r, 900));
+				return { version: args.version, notes: "" };
+			case "update_install":
+			case "update_cancel":
+				return null;
 			case "read_sql_file":
 				return "-- dump\nCREATE TABLE t (id int);\nINSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);\n";
 			case "object_ddl":
 				return isCql(args) && args.name === "events" ? CQL_EVENTS_DDL : args.name === "customers" ? CUSTOMERS_DDL : `-- ${args.kind} ${args.schema}.${args.name}
 CREATE ${args.kind.toUpperCase()} ${args.schema}.${args.name} ...;
 `;
+			case "legacy_storage":
+				return {};
+			case "set_app_menu":
+				return null;
 			case "set_autocommit":
 				return { autocommit: args.on, inTransaction: false };
 			case "commit":

@@ -25,7 +25,10 @@ type App struct {
 	window   Window
 	emit     func(event string, data any)
 	quit     func()
-	jobs     transfer.Jobs
+
+	menuMu  sync.Mutex
+	menuBar func([]MenuNode)
+	jobs    transfer.Jobs
 
 	mu       sync.RWMutex
 	sessions map[string]drivers.Session

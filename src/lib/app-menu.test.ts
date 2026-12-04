@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { accelerator, appMenu, shortcutLabel } from "./app-menu";
+import { accelerator, appMenu, describeNativeMenu, runNativeMenuAction, shortcutLabel } from "./app-menu";
 import base from "../../src-tauri/tauri.conf.json";
 import mac from "../../src-tauri/tauri.macos.conf.json";
 
@@ -16,6 +16,42 @@ test("shortcuts follow the platform", () => {
 	expect(shortcutLabel("Ctrl+Shift+Enter", true)).toBe("⌘⇧Enter");
 	expect(accelerator("Ctrl+T")).toBe("CmdOrCtrl+T");
 	expect(accelerator("F5")).toBe("F5");
+});
+
+test("the native menu bar description maps ids back to actions", () => {
+	const ran: string[] = [];
+	const run = (name: string) => () => ran.push(name);
+	const menus = [
+		appMenu("file", "File", [{ label: "New query", shortcut: "Ctrl+T", action: run("new") }, separator, { label: "Close tab", shortcut: "Ctrl+W", disabled: true, action: run("close") }]),
+		appMenu("view", "View", [
+			{ label: "Dark theme", checked: false, action: run("dark") },
+			{ label: "Dark theme", checked: true, action: run("dark2") },
+		]),
+	];
+	const { bar, actions } = describeNativeMenu(menus, { label: "About LowQuery", action: run("about") });
+	expect(bar).toEqual({
+		about: { id: "about", label: "About LowQuery" },
+		menus: [
+			{
+				label: "File",
+				entries: [
+					{ id: "file/New query", label: "New query", accelerator: "CmdOrCtrl+T" },
+					{ separator: true },
+					{ id: "file/Close tab", label: "Close tab", accelerator: "CmdOrCtrl+W", disabled: true },
+				],
+			},
+			{
+				label: "View",
+				entries: [
+					{ id: "view/Dark theme", label: "Dark theme", checked: false },
+					{ id: "view/Dark theme#2", label: "Dark theme", checked: true },
+				],
+			},
+		],
+	});
+	for (const id of ["file/New query", "file/Close tab", "view/Dark theme#2", "about", "unknown"]) runNativeMenuAction(id, actions);
+	// Disabled entries and unknown ids do nothing.
+	expect(ran).toEqual(["new", "dark2", "about"]);
 });
 
 // tauri.macos.conf.json replaces the whole windows array (JSON merge patch),
