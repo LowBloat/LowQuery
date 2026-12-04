@@ -73,11 +73,18 @@ jobs:
       LQ_PG_USER: postgres
       LQ_PG_PASSWORD: lowquery
       LQ_PG_DB: postgres
+      # internal/menubar imports Wails, which on Linux links GTK and WebKitGTK
+      # through cgo; gtk3 picks the WebKitGTK 4.1 backend the packages use.
+      GOFLAGS: -tags=gtk3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      - name: GTK and WebKitGTK headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       - name: Formatting
         run: test -z "$(gofmt -l internal main.go)"
       - run: go vet ./internal/...
@@ -191,7 +198,9 @@ jobs:
           old="tauri/LowQuery-${TAURI_RELEASE#v}-linux-x64.deb"
           new="build/release/LowQuery-${VERSION}-linux-x64.deb"
           test "$(dpkg-deb -f "$old" Package)" = "$(dpkg-deb -f "$new" Package)"
-          files() { dpkg-deb -c "$1" | awk '{print $6}' | sed -E 's|^\.?/?|/|' | grep -v '/$' | sort; }
+          # Regular files and links only: the Tauri .deb also lists every
+          # directory, without the trailing slash dpkg-deb usually prints.
+          files() { dpkg-deb -c "$1" | awk '$1 !~ /^d/ {print $6}' | sed -E 's|^\.?/?|/|' | sort; }
           diff <(files "$old") <(files "$new")
           dpkg-deb -I "$new"
       - name: dpkg -i upgrades the Tauri .deb

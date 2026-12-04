@@ -29,9 +29,14 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
+      # internal/menubar imports Wails, which on Linux needs these through cgo.
+      - name: GTK and WebKitGTK headers
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
       # Reports only vulnerabilities in code the app actually calls.
       - name: govulncheck
-        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./internal/... ./tools/...
+        run: go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 -tags gtk3 ./internal/... ./tools/...
 
   javascript:
     name: npm advisories
