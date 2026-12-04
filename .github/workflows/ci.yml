@@ -267,6 +267,12 @@ jobs:
           test "$(plutil -extract CFBundleExecutable raw "$plist")" = lowquery
           test "$(plutil -extract CFBundleIconFile raw "$plist")" = icon.icns
           test "$(plutil -extract CFBundleShortVersionString raw "$plist")" = "$VERSION"
+          # macOS 12 is the oldest Go and Wails support; Finder refuses older
+          # systems with a clear message instead of a crash.
+          test "$(plutil -extract LSMinimumSystemVersion raw "$plist")" = 12.0
+          for arch in arm64 x86_64; do
+            vtool -arch "$arch" -show-build "$app/Contents/MacOS/lowquery" | grep -E 'minos 12\.0$'
+          done
           test -f "$app/Contents/Resources/icon.icns"
           lipo "$app/Contents/MacOS/lowquery" -verify_arch arm64 x86_64
           codesign --verify --deep --strict "$app"

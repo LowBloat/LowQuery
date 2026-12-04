@@ -72,9 +72,9 @@ The [latest release](https://github.com/LowBloat/LowQuery/releases/latest) inclu
 
 | Platform | Available formats |
 | --- | --- |
-| Windows x64 | Setup `.exe`, `.msi`, portable `.zip` |
+| Windows x64 | Setup `.exe`, portable `.zip` |
 | Linux x64 | `.AppImage`, `.deb`, `.rpm`, Arch `.pkg.tar.zst`, portable `.tar.gz` |
-| macOS (Apple Silicon and Intel) | Universal `.dmg` |
+| macOS 12 or later (Apple Silicon and Intel) | Universal `.dmg` |
 
 **Arch Linux, Omarchy and other Arch-based systems.** Install the native package with `sudo pacman -U LowQuery-<version>-linux-x86_64.pkg.tar.zst`. Each release also publishes a `PKGBUILD` with real checksums that builds the same package from the portable archive with `makepkg -si`.
 

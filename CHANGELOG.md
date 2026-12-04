@@ -17,7 +17,7 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ### Removed
 - **The Windows MSI.** MSI installs update to the setup: it removes the MSI copy, which needs administrator rights once, and installs per user.
-- **macOS 10.13 to 11.** The app now needs macOS 12 or later.
+- **macOS 10.13 to 11.** The app now needs macOS 12 or later, the oldest version Go and Wails support. The update is still offered on older Macs, and once installed the app no longer opens there. On macOS 10.13 to 11, skip **Restart to update** and keep using 0.5.7; if the update is already installed, download [0.5.7](https://github.com/LowBloat/LowQuery/releases/tag/v0.5.7) again.
 
 ## [0.5.7] - 2026-11-27
 
