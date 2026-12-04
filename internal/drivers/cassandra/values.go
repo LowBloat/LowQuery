@@ -809,12 +809,12 @@ func asciiLower(s string) string {
 	return string(b)
 }
 
-// cqlLiteral turns a cell's text into a CQL literal for a column of
+// CQLLiteral turns a cell's text into a CQL literal for a column of
 // typeName (the type as system_schema writes it). Numbers, booleans, uuids,
 // blobs and durations are bare, text and temporal values quoted;
 // collections, tuples, vectors and UDTs are already CQL literals in cell
 // text and stay as they are. nil is null.
-func cqlLiteral(typeName string, value *string) string {
+func CQLLiteral(typeName string, value *string) string {
 	if value == nil {
 		return "null"
 	}

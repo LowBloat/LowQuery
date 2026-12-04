@@ -153,7 +153,7 @@ func planChanges(target *model.EditTarget, changes []model.RowChange) ([]string,
 			if key[i] == nil {
 				return "", apperr.Invalidf("The key column %s is empty.", c.Name)
 			}
-			parts[i] = quoteName(c.Name) + " = " + cqlLiteral(c.TypeName, key[i])
+			parts[i] = quoteName(c.Name) + " = " + CQLLiteral(c.TypeName, key[i])
 		}
 		return strings.Join(parts, " AND "), nil
 	}
@@ -177,7 +177,7 @@ func planChanges(target *model.EditTarget, changes []model.RowChange) ([]string,
 							"Delete the row and insert it again.", c.Name)
 					}
 				}
-				sets = append(sets, quoteName(c.Name)+" = "+cqlLiteral(c.TypeName, v.Value))
+				sets = append(sets, quoteName(c.Name)+" = "+CQLLiteral(c.TypeName, v.Value))
 			}
 			where, err := condition(change.Key)
 			if err != nil {
@@ -204,7 +204,7 @@ func planChanges(target *model.EditTarget, changes []model.RowChange) ([]string,
 					return nil, nil, err
 				}
 				names[i] = quoteName(c.Name)
-				literals[i] = cqlLiteral(c.TypeName, v.Value)
+				literals[i] = CQLLiteral(c.TypeName, v.Value)
 			}
 			statements = append(statements, "INSERT INTO "+table+" ("+strings.Join(names, ", ")+") VALUES ("+
 				strings.Join(literals, ", ")+")")

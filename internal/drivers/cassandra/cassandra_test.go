@@ -207,7 +207,7 @@ func TestBlobPreviewIsCut(t *testing.T) {
 }
 
 func TestLiteralsFollowTheColumnType(t *testing.T) {
-	l := func(typ, v string) string { return cqlLiteral(typ, &v) }
+	l := func(typ, v string) string { return CQLLiteral(typ, &v) }
 	eq(t, l("int", "42"), "42")
 	eq(t, l("varint", "-12345678901234567890"), "-12345678901234567890")
 	eq(t, l("double", "NaN"), "NaN")
@@ -223,7 +223,7 @@ func TestLiteralsFollowTheColumnType(t *testing.T) {
 	eq(t, l("uuid", "123e4567-e89b-12d3-a456-426614174000"), "123e4567-e89b-12d3-a456-426614174000")
 	eq(t, l("blob", "0x00ff"), "0x00ff")
 	eq(t, l("duration", "1mo2d"), "1mo2d")
-	eq(t, cqlLiteral("int", nil), "null")
+	eq(t, CQLLiteral("int", nil), "null")
 	// Not a value of the type: quoted, so the server explains the error.
 	eq(t, l("int", "abc"), "'abc'")
 	eq(t, l("int", "1.2.3"), "'1.2.3'")

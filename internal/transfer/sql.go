@@ -6,14 +6,14 @@ package transfer
 //
 // CQL (Cassandra) literals depend on the column's type, not only its kind (a
 // uuid is bare, text is quoted, both are KindText), so they come from
-// literalTyped, which reads the type (see cqlLiteral).
+// literalTyped, which reads the type (see cassandra.CQLLiteral).
 
 import (
 	"io"
 	"strings"
-	"unicode"
 	"unicode/utf8"
 
+	"github.com/LowBloat/LowQuery/internal/drivers/cassandra"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
 
@@ -296,7 +296,7 @@ func literal(e model.Engine, kind model.ValueKind, value *string) string {
 // literal) are kept as they are.
 func literalTyped(e model.Engine, kind model.ValueKind, typeName string, value *string) string {
 	if e == model.Cassandra {
-		return cqlLiteral(typeName, value)
+		return cassandra.CQLLiteral(typeName, value)
 	}
 	return literal(e, kind, value)
 }
@@ -451,76 +451,4 @@ func counterUpdates(t *insertTarget, rows []model.Row) []string {
 		out = append(out, "UPDATE "+t.table+" SET "+strings.Join(sets, ", ")+" WHERE "+strings.Join(wheres, " AND "))
 	}
 	return out
-}
-
-// cqlLiteral turns a cell's text into a CQL literal for a column of typeName
-// (the type as system_schema writes it). Numbers, booleans, uuids, blobs and
-// durations are bare, text and temporal values quoted; collections, tuples,
-// vectors and UDTs are already CQL literals in cell text and stay as they
-// are. nil is null.
-//
-// This is the Cassandra driver's cqlLiteral (internal/drivers/cassandra,
-// values.go), which that package does not export; keep the two in step.
-func cqlLiteral(typeName string, value *string) string {
-	if value == nil {
-		return "null"
-	}
-	v := *value
-	trimmed := strings.TrimSpace(v)
-	ok := false
-	switch cqlNativeType(typeName) {
-	case "tinyint", "smallint", "int", "bigint", "varint", "decimal", "float", "double", "counter":
-		ok = trimmed == "NaN" || trimmed == "Infinity" || trimmed == "-Infinity" || isNumber(trimmed)
-	case "boolean":
-		if b := asciiLower(trimmed); b == "true" || b == "false" {
-			return b
-		}
-	case "uuid", "timeuuid":
-		ok = isUUID(trimmed)
-	case "blob":
-		ok = isCQLBlob(trimmed)
-	case "duration":
-		ok = trimmed != "" && strings.IndexFunc(trimmed, unicode.IsSpace) < 0
-	case "text", "varchar", "ascii", "inet", "timestamp", "date", "time":
-		return quoteCQL(v)
-	default:
-		// Collections, tuples, vectors and UDTs.
-		return v
-	}
-	if ok {
-		return trimmed
-	}
-	return quoteCQL(v)
-}
-
-func quoteCQL(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }
-
-func isUUID(v string) bool {
-	if len(v) != 36 {
-		return false
-	}
-	for i := 0; i < len(v); i++ {
-		c := v[i]
-		if i == 8 || i == 13 || i == 18 || i == 23 {
-			if c != '-' {
-				return false
-			}
-		} else if !isHex(c) {
-			return false
-		}
-	}
-	return true
-}
-
-func isCQLBlob(v string) bool {
-	h, ok := strings.CutPrefix(v, "0x")
-	if !ok || len(h)%2 != 0 {
-		return false
-	}
-	for i := 0; i < len(h); i++ {
-		if !isHex(h[i]) {
-			return false
-		}
-	}
-	return true
 }
