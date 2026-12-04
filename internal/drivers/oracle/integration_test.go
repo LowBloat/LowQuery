@@ -139,7 +139,7 @@ func TestOracleTypesLimitsAndOutput(t *testing.T) {
 	want := map[int]string{
 		0: "1", 1: "1.5", 2: "12345678901234567890.123456789", 3: "NULL", 4: "texto",
 		5: "2024-02-29 00:00:00", 7: "DEADBEEF", 8: "P3DT0H0M0.000000000S", 9: "clob", 10: "Inf",
-		11: "P1Y2M", 12: "P-1DT-2H-3M-4.-500000000S", 13: "2025-10-31 11:52:15.456 -06:00",
+		11: "P1Y2M", 12: "P-1DT-2H-3M-4.-500000000S", 13: "2025-10-31 11:52:15.456000000 -06:00",
 		14: "0.1", 15: "1.5", 16: "-0.5", 17: "1" + strings.Repeat("0", 30), 18: "olá", 19: "ab   ",
 	}
 	for i, w := range want {
@@ -163,8 +163,8 @@ func TestOracleTypesLimitsAndOutput(t *testing.T) {
 	}
 	types := map[int]string{
 		0: "NUMBER", 5: "DATE", 6: "TIMESTAMP(9)", 7: "RAW(4)", 9: "CLOB", 10: "BINARY_DOUBLE",
-		12: "INTERVAL DAY(1) TO SECOND(3)", 13: "TIMESTAMP(9) WITH TIME ZONE", 15: "BINARY_FLOAT",
-		18: "NVARCHAR2(3)", 19: "CHAR(5)",
+		12: "INTERVAL DAY(2) TO SECOND(3)", 13: "TIMESTAMP(9) WITH TIME ZONE", 15: "BINARY_FLOAT",
+		4: "CHAR(5)", 18: "NCHAR(3)", 19: "CHAR(5)",
 	}
 	for i, w := range types {
 		if r.Columns[i].TypeName != w {
@@ -563,8 +563,10 @@ func TestOracleCancel(t *testing.T) {
 		sql  string
 	}{
 		{"execute", slow},
-		// Rows come slowly, so the cancel arrives while fetching.
-		{"fetch", "select level, (select count(*) from all_objects o where o.object_id > level) from dual connect by level <= 100000"},
+		// The first rows come at once, then slowly, so the cancel arrives
+		// while fetching.
+		{"fetch", `select n, case when n > 2500 then (select count(*) from all_objects o where o.object_id > n) end c
+		             from (select level n from dual connect by level <= 100000)`},
 		{"plsql", "begin loop null; end loop; end;"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -610,6 +612,19 @@ func TestOracleCancel(t *testing.T) {
 
 func TestOracleStream(t *testing.T) {
 	s := oraSession(t)
+	// A BLOB larger than the preview, built in PL/SQL: SQL caps RAW values.
+	tryRun(s, "drop table lq_stream purge")
+	run(t, s, "create table lq_stream (b blob)")
+	t.Cleanup(func() { tryRun(s, "drop table lq_stream purge") })
+	run(t, s, `declare
+                 b blob;
+               begin
+                 dbms_lob.createtemporary(b, true);
+                 for i in 1 .. 20 loop
+                   dbms_lob.writeappend(b, 2000, utl_raw.copies(hextoraw('AB'), 2000));
+                 end loop;
+                 insert into lq_stream values (b);
+               end;`)
 	sink := make(chan drivers.StreamEvent, 4)
 	var columns []model.ColumnInfo
 	var rows []model.Row
@@ -627,20 +642,22 @@ func TestOracleStream(t *testing.T) {
 		close(done)
 	}()
 	n, err := s.Stream(context.Background(),
-		"select level, rpad('x', 40000, 'y') || '' l, to_blob(utl_raw.copies(hextoraw('AB'), 40000)) b from dual connect by level <= 1234;", sink)
+		`select n, 'row ' || n l, case when n = 1 then s.b end b
+		   from lq_stream s cross join (select level n from dual connect by level <= 1234)
+		  order by n;`, sink)
 	close(sink)
 	<-done
 	if err != nil || n != 1234 || len(rows) != 1234 {
 		t.Fatalf("stream: %d rows, %v", n, err)
 	}
-	if len(columns) != 3 || columns[2].Kind != model.KindBinary {
+	if len(columns) != 3 || columns[2].Kind != model.KindBinary || columns[2].TypeName != "BLOB" {
 		t.Fatalf("columns: %+v", columns)
 	}
 	// Values are in full: binary values are not cut to the preview.
 	if got := text(rows[0][2]); len(got) != 80000 || strings.Contains(got, "…") {
 		t.Fatalf("blob: %d characters", len(got))
 	}
-	if text(rows[1233][0]) != "1234" {
+	if text(rows[1233][0]) != "1234" || text(rows[1233][1]) != "row 1234" || rows[1233][2] != nil {
 		t.Fatalf("last row: %v", text(rows[1233][0]))
 	}
 

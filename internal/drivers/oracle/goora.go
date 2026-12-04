@@ -38,7 +38,41 @@ func describe(ds *goora.DataSet) []goora.ParameterInfo {
 	if !cols.IsValid() || cols.Type() != paramsType || cols.IsNil() {
 		return nil
 	}
-	return *(*[]goora.ParameterInfo)(cols.UnsafePointer())
+	// A copy: go-ora keeps using its own.
+	params := append([]goora.ParameterInfo(nil), *(*[]goora.ParameterInfo)(cols.UnsafePointer())...)
+	lobDefines(ds, params)
+	return params
+}
+
+// lobDefines undoes go-ora's renaming of LOB columns. To fetch LOB values
+// with the rows, go-ora defines CLOB/NCLOB columns as LONG VARCHAR and
+// BLOB (and VECTOR) columns as LONG RAW, and keeps those types in the column
+// description. The server itself never describes a column as LONG VARCHAR,
+// and describes LONG RAW only when the statement has a LONG column.
+func lobDefines(ds *goora.DataSet, cols []goora.ParameterInfo) {
+	hasLong := true
+	v := reflect.ValueOf(ds).Elem()
+	sets, idx := v.FieldByName("resultSets"), v.FieldByName("index")
+	if sets.IsValid() && sets.Kind() == reflect.Slice && idx.IsValid() && idx.Kind() == reflect.Int {
+		if i := int(idx.Int()); i >= 0 && i < sets.Len() {
+			if parent := sets.Index(i).FieldByName("parent"); parent.IsValid() && parent.Kind() == reflect.Interface && !parent.IsNil() {
+				stmt := parent.Elem()
+				if stmt.Kind() == reflect.Pointer && !stmt.IsNil() && stmt.Elem().Kind() == reflect.Struct {
+					if f := stmt.Elem().FieldByName("_hasLONG"); f.IsValid() && f.Kind() == reflect.Bool {
+						hasLong = f.Bool()
+					}
+				}
+			}
+		}
+	}
+	for i := range cols {
+		switch {
+		case cols[i].DataType == goora.LongVarChar:
+			cols[i].DataType = goora.OCIClobLocator
+		case cols[i].DataType == goora.LongRaw && !hasLong:
+			cols[i].DataType = goora.OCIBlobLocator
+		}
+	}
 }
 
 func connField(conn *goora.Connection, name string, typ reflect.Type) reflect.Value {

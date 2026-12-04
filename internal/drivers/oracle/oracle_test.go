@@ -826,3 +826,40 @@ func TestRefusedConnectionFailsFast(t *testing.T) {
 		t.Fatalf("took %v", elapsed)
 	}
 }
+
+func TestBooleansFromTheTableTypes(t *testing.T) {
+	info := &tableInfo{owner: "APP", name: "T", columns: []tableColumn{tcol("ID", "NUMBER"), tcol("B", "BOOLEAN")}, key: []string{"ID"}}
+	cols := resultColumns(mustParse(t, "select b, b + 0 x from t"), info, []string{"B", "X"})
+	if len(cols) != 2 || cols[0] == nil || cols[1] != nil {
+		t.Fatalf("columns: %+v", cols)
+	}
+	r := &model.ExecResult{
+		Columns: []model.ColumnInfo{{Name: "B", TypeName: "NUMBER", Kind: model.KindNumber}, {Name: "X", TypeName: "NUMBER", Kind: model.KindNumber}},
+		Rows:    []model.Row{{str("1"), str("1")}, {str("0"), str("0")}, {nil, nil}},
+	}
+	restoreBooleans(r, cols)
+	if r.Columns[0].Kind != model.KindBool || r.Columns[0].TypeName != "BOOLEAN" || r.Columns[1].Kind != model.KindNumber {
+		t.Fatalf("columns: %+v", r.Columns)
+	}
+	if got := texts(r.Rows); !reflect.DeepEqual(got, [][]string{{"TRUE", "1"}, {"FALSE", "0"}, {"NULL", "NULL"}}) {
+		t.Fatalf("rows: %v", got)
+	}
+
+	target := model.EditTarget{Table: "T", Columns: []*model.EditColumn{ecol("ID", "NUMBER"), ecol("B", "BOOLEAN")}, Key: []int{0}}
+	p, err := planChanges(model.ApplyRequest{Target: target, Changes: []model.RowChange{
+		{Op: model.OpUpdate, Key: []*string{str("1")}, Values: []model.CellValue{cell(1, str("FALSE"))}},
+	}})
+	if err != nil || p[0].sql != `update "T" set "B" = false where "ID" = to_number(:1)` {
+		t.Fatalf("plan: %+v %v", p, err)
+	}
+}
+
+func TestDBMSOutputChunksFitStandardStrings(t *testing.T) {
+	if n := strings.Count(dbmsOutputSQL, ":= substr(buf,"); n != outputChunks {
+		t.Fatalf("%d chunks", n)
+	}
+	// Each chunk fits a 4000-byte bind, at up to 4 bytes per character.
+	if outputChunkChars*4 > 4000 {
+		t.Fatal("chunks too large")
+	}
+}

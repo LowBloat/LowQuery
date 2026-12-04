@@ -629,7 +629,8 @@ func (s *Session) execute(ctx context.Context, conn *goora.Connection, sql strin
 		for i, c := range cols {
 			names[i] = c.name
 		}
-		target, reason := s.editTarget(ctx, conn, sql, names)
+		target, reason, tableCols := s.editTarget(ctx, conn, sql, names)
+		restoreBooleans(result, tableCols)
 		if target != nil {
 			result.Editable = target
 		} else {
@@ -679,40 +680,59 @@ func (s *Session) execute(ctx context.Context, conn *goora.Connection, sql strin
 	return result, nil
 }
 
-// dbmsOutputSQL reads pending DBMS_OUTPUT lines in one round trip, each as
-// its length in characters, a colon and the line (cut to 3900 bytes), until
-// the buffer cannot take another line.
-const dbmsOutputSQL = `declare
+// DBMS_OUTPUT is read in round trips of up to outputChunks out binds of
+// outputChunkChars characters each: binds over 4000 bytes fail on servers
+// with MAX_STRING_SIZE = STANDARD, and 1000 characters take at most 4000
+// bytes.
+const (
+	outputChunks     = 16
+	outputChunkChars = 1000
+)
+
+// dbmsOutputSQL reads pending DBMS_OUTPUT lines, each as its length in
+// characters, a colon and the line (cut to 3900 bytes), while another line
+// of the largest size still fits in the chunks. :1 is the status of the last
+// GET_LINE (1 when no lines are left), :2 onwards the chunks.
+var dbmsOutputSQL = func() string {
+	var b strings.Builder
+	limit := outputChunks*outputChunkChars - 3905
+	fmt.Fprintf(&b, `declare
   l varchar2(32767);
   s integer := 0;
   buf varchar2(32767);
   n integer := 0;
 begin
-  while n < 1000 and nvl(lengthb(buf), 0) <= 32767 - 4000 loop
+  while n < 1000 and nvl(length(buf), 0) <= %d and nvl(lengthb(buf), 0) <= %d loop
     dbms_output.get_line(l, s);
     exit when s <> 0;
     l := substrb(l, 1, 3900);
     buf := buf || nvl(length(l), 0) || ':' || l;
     n := n + 1;
   end loop;
-  :1 := buf;
-  :2 := s;
-end;`
+  :1 := s;
+`, limit, 32767-3905)
+	for i := 0; i < outputChunks; i++ {
+		fmt.Fprintf(&b, "  :%d := substr(buf, %d, %d);\n", i+2, i*outputChunkChars+1, outputChunkChars)
+	}
+	b.WriteString("end;")
+	return b.String()
+}()
 
 // readDBMSOutput returns the pending DBMS_OUTPUT lines.
 func readDBMSOutput(ctx context.Context, conn *goora.Connection) []string {
 	lines := []string{}
+	chunks := make([]string, outputChunks)
 	for len(lines) < maxOutputLines {
-		var buf string
 		var status int64
-		_, err := conn.ExecContext(ctx, dbmsOutputSQL, positional([]any{
-			goora.Out{Dest: &buf, Size: 32767},
-			goora.Out{Dest: &status},
-		}))
-		if err != nil {
+		args := []any{goora.Out{Dest: &status}}
+		for i := range chunks {
+			chunks[i] = ""
+			args = append(args, goora.Out{Dest: &chunks[i], Size: outputChunkChars})
+		}
+		if _, err := conn.ExecContext(ctx, dbmsOutputSQL, positional(args)); err != nil {
 			break
 		}
-		lines = append(lines, splitOutput(buf)...)
+		lines = append(lines, splitOutput(strings.Join(chunks, ""))...)
 		if status != 0 {
 			break
 		}
@@ -747,13 +767,15 @@ func splitOutput(buf string) []string {
 }
 
 // editTarget works out whether the rows of a query can be edited, and how.
-func (s *Session) editTarget(ctx context.Context, conn *goora.Connection, sql string, names []string) (*model.EditTarget, string) {
+// It also returns the table column behind each result column, when the
+// query reads one table.
+func (s *Session) editTarget(ctx context.Context, conn *goora.Connection, sql string, names []string) (*model.EditTarget, string, []*tableColumn) {
 	shape, reason := parseSelect(sql)
 	if shape == nil {
-		return nil, reason
+		return nil, reason, nil
 	}
 	if shape.table == "DUAL" && (shape.schema == nil || *shape.schema == "SYS") {
-		return nil, roTable
+		return nil, roTable, nil
 	}
 	key := tableKey{table: shape.table}
 	if shape.schema != nil {
@@ -767,15 +789,39 @@ func (s *Session) editTarget(ctx context.Context, conn *goora.Connection, sql st
 		}
 		rows, err := textRows(ctx, conn, lookupSQL, schema, shape.table, schema, shape.table, shape.table)
 		if err != nil {
-			return nil, roUnknown
+			return nil, roUnknown, nil
 		}
 		l = buildTableInfo(shape.table, rows)
 		s.tables[key] = l
 	}
 	if l.table == nil {
-		return nil, l.readOnly
+		return nil, l.readOnly, nil
 	}
-	return mapColumns(shape, l.table, names)
+	target, reason := mapColumns(shape, l.table, names)
+	return target, reason, resultColumns(shape, l.table, names)
+}
+
+// restoreBooleans shows BOOLEAN table columns as booleans. go-ora does not
+// announce BOOLEAN support when it connects, so Oracle 23ai sends them as
+// NUMBER 1/0; the table's own column types tell them apart.
+func restoreBooleans(result *model.ExecResult, tableCols []*tableColumn) {
+	for i, tc := range tableCols {
+		if tc == nil || i >= len(result.Columns) || tc.typeName != "BOOLEAN" ||
+			result.Columns[i].Kind != model.KindNumber {
+			continue
+		}
+		result.Columns[i].TypeName = "BOOLEAN"
+		result.Columns[i].Kind = model.KindBool
+		for _, row := range result.Rows {
+			if v := row[i]; v != nil {
+				b := "TRUE"
+				if *v == "0" {
+					b = "FALSE"
+				}
+				row[i] = &b
+			}
+		}
+	}
 }
 
 func (s *Session) Cancel(ctx context.Context) error {
@@ -885,9 +931,10 @@ func (s *Session) ListObjects(ctx context.Context, schema string) ([]model.DbObj
 	return out, nil
 }
 
-// columnsSQL lists a table's columns. DATA_DEFAULT is a LONG; the VARCHAR2
-// copy and IDENTITY_COLUMN arrived in 12.2, so older servers list the
-// columns without defaults.
+// columnsSQL lists a table's columns. DATA_DEFAULT is a LONG, which SQL
+// cannot trim or test; its VARCHAR2 copy DATA_DEFAULT_VC exists from 23ai
+// on. Before that the LONG itself is read, with IDENTITY_COLUMN (12c on) to
+// leave out identity sequences; servers older still list no defaults.
 func columnsSQL(defaultExpr string) string {
 	return `select c.column_name,
                         case
@@ -911,15 +958,20 @@ func columnsSQL(defaultExpr string) string {
 }
 
 func (s *Session) ListColumns(ctx context.Context, schema, table string) ([]model.DbColumn, error) {
-	rows, err := s.metadata(ctx,
-		columnsSQL("case when c.identity_column = 'YES' then null else trim(c.data_default_vc) end"), schema, table)
+	var rows [][]string
+	var err error
+	for _, expr := range []string{
+		"case when c.identity_column = 'YES' then null else trim(c.data_default_vc) end, null",
+		"c.data_default, c.identity_column",
+		"null, null",
+	} {
+		rows, err = s.metadata(ctx, columnsSQL(expr), schema, table)
+		if err == nil || apperr.From(err).Kind != apperr.Database {
+			break
+		}
+	}
 	if err != nil {
-		if apperr.From(err).Kind != apperr.Database {
-			return nil, err
-		}
-		if rows, err = s.metadata(ctx, columnsSQL("null"), schema, table); err != nil {
-			return nil, err
-		}
+		return nil, err
 	}
 	out := make([]model.DbColumn, len(rows))
 	for i, r := range rows {
@@ -929,8 +981,8 @@ func (s *Session) ListColumns(ctx context.Context, schema, table string) ([]mode
 			Nullable:   r[2] == "Y",
 			PrimaryKey: r[3] == "Y",
 		}
-		if r[4] != "" {
-			out[i].DefaultValue = model.Str(r[4])
+		if d := strings.TrimSpace(r[4]); d != "" && r[5] != "YES" {
+			out[i].DefaultValue = model.Str(d)
 		}
 	}
 	return out, nil

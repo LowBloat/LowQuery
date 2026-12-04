@@ -369,7 +369,12 @@ func (b *sqlBuilder) value(col *model.EditColumn, text string) (string, error) {
 		if !ok {
 			return "", bad("boolean (TRUE or FALSE)")
 		}
-		return b.bind(v), nil
+		// A literal: go-ora binds booleans with a type the server only
+		// accepts from clients that announce it.
+		if v {
+			return "true", nil
+		}
+		return "false", nil
 	}
 	return "", apperr.Invalidf("Column %s cannot be edited here.", name)
 }

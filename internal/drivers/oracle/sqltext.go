@@ -555,56 +555,65 @@ type lookup struct {
 	readOnly string
 }
 
-// mapColumns maps result columns (by their names in the result) to table
-// columns and finds the key in the result.
-func mapColumns(shape *selectShape, info *tableInfo, resultNames []string) (*model.EditTarget, string) {
-	mismatch := "Read-only: the result columns could not be matched to table " + info.name + "."
-	type mappedCol struct {
-		col      *tableColumn
-		expected string
-	}
-	var mapped []*mappedCol
+// resultColumns maps result columns (by their names in the result) to table
+// columns: nil for expressions, and a nil slice when the result does not
+// line up with the statement text.
+func resultColumns(shape *selectShape, info *tableInfo, resultNames []string) []*tableColumn {
+	var mapped []*tableColumn
+	var expected []string
 	for _, item := range shape.items {
 		switch item.kind {
 		case selStar:
 			if !shape.qualifierMatches(item.qual) {
-				return nil, mismatch
+				return nil
 			}
 			for i := range info.columns {
-				mapped = append(mapped, &mappedCol{col: &info.columns[i], expected: info.columns[i].name})
+				mapped = append(mapped, &info.columns[i])
+				expected = append(expected, info.columns[i].name)
 			}
 		case selColumn:
-			var found *mappedCol
+			var found *tableColumn
+			name := ""
 			if shape.qualifierMatches(item.qual) {
 				for i := range info.columns {
 					if info.columns[i].name == item.name {
-						expected := info.columns[i].name
+						found, name = &info.columns[i], info.columns[i].name
 						if item.alias != nil {
-							expected = *item.alias
+							name = *item.alias
 						}
-						found = &mappedCol{col: &info.columns[i], expected: expected}
 						break
 					}
 				}
 			}
 			mapped = append(mapped, found)
+			expected = append(expected, name)
 		default:
 			mapped = append(mapped, nil)
+			expected = append(expected, "")
 		}
 	}
 	if len(mapped) != len(resultNames) {
-		return nil, mismatch
+		return nil
+	}
+	for i, m := range mapped {
+		if m != nil && resultNames[i] != expected[i] {
+			return nil
+		}
+	}
+	return mapped
+}
+
+// mapColumns maps result columns (by their names in the result) to table
+// columns and finds the key in the result.
+func mapColumns(shape *selectShape, info *tableInfo, resultNames []string) (*model.EditTarget, string) {
+	mapped := resultColumns(shape, info, resultNames)
+	if mapped == nil {
+		return nil, "Read-only: the result columns could not be matched to table " + info.name + "."
 	}
 	columns := make([]*model.EditColumn, len(mapped))
 	for i, m := range mapped {
-		if m == nil {
-			continue
-		}
-		if resultNames[i] != m.expected {
-			return nil, mismatch
-		}
-		if !m.col.generated && colTypeOf(m.col.typeName) != colNone {
-			columns[i] = &model.EditColumn{Name: m.col.name, TypeName: m.col.typeName}
+		if m != nil && !m.generated && colTypeOf(m.typeName) != colNone {
+			columns[i] = &model.EditColumn{Name: m.name, TypeName: m.typeName}
 		}
 	}
 
@@ -622,7 +631,7 @@ func mapColumns(shape *selectShape, info *tableInfo, resultNames []string) (*mod
 			continue
 		}
 		for _, m := range mapped {
-			if m != nil && m.col.name == k {
+			if m != nil && m.name == k {
 				return nil, "Read-only: key column " + k + " has a type that cannot be edited here."
 			}
 		}
