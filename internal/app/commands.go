@@ -202,6 +202,7 @@ func (a *App) commands() map[string]handler {
 		}),
 	}
 	a.transferCommands(m)
+	a.integrationCommands(m)
 	return m
 }
 
