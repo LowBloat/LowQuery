@@ -28,7 +28,9 @@ type App struct {
 
 	menuMu  sync.Mutex
 	menuBar func([]MenuNode)
-	jobs    transfer.Jobs
+
+	update updateState
+	jobs   transfer.Jobs
 
 	mu       sync.RWMutex
 	sessions map[string]drivers.Session
