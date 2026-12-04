@@ -34,7 +34,7 @@ type sessionArgs struct {
 }
 
 func (a *App) commands() map[string]handler {
-	return map[string]handler{
+	m := map[string]handler{
 		"list_profiles": command(func(ctx context.Context, _ none) ([]model.ConnectionProfile, error) {
 			return a.profiles.List()
 		}),
@@ -201,6 +201,8 @@ func (a *App) commands() map[string]handler {
 			return a.checkUpdate(ctx)
 		}),
 	}
+	a.transferCommands(m)
+	return m
 }
 
 // nonNil turns a nil list into an empty one, so the interface gets [].

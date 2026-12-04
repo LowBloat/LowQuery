@@ -16,6 +16,7 @@ import (
 	"github.com/LowBloat/LowQuery/internal/engines"
 	"github.com/LowBloat/LowQuery/internal/model"
 	"github.com/LowBloat/LowQuery/internal/profiles"
+	"github.com/LowBloat/LowQuery/internal/transfer"
 )
 
 type App struct {
@@ -23,6 +24,7 @@ type App struct {
 	profiles *profiles.Store
 	window   Window
 	emit     func(event string, data any)
+	jobs     transfer.Jobs
 
 	mu       sync.RWMutex
 	sessions map[string]drivers.Session
