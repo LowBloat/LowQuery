@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// Policy says whether this copy can update itself, as src-tauri/src/updates.rs
-// did. Installs from the Windows setup, macOS app bundles in a writable
+// Policy says whether this copy can update itself, as the Tauri builds
+// decided it. Installs from the Windows setup, macOS app bundles in a writable
 // folder, writable AppImages and .deb/.rpm installs download the signed
 // update, install it and restart; others (the Arch package, portable copies)
 // are only told a new version exists.

@@ -62,7 +62,7 @@ export interface ColumnInfo {
 	kind: ValueKind;
 }
 
-/** The table behind an editable result (see src-tauri/src/model.rs). */
+/** The table behind an editable result (see internal/model). */
 export interface EditTarget {
 	schema: string | null;
 	table: string;

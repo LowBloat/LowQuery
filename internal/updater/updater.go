@@ -8,7 +8,7 @@
 package updater
 
 // PublicKey verifies every update: base64 of a minisign public key file, the
-// value of plugins.updater.pubkey in src-tauri/tauri.conf.json. Changing it
+// same key the Tauri builds trusted (plugins.updater.pubkey). Changing it
 // strands every install that trusts the old key.
 const PublicKey = "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEMzQjQyRUZERDRFNDI2QUIKUldTckp1VFUvUzYwdzYwaVpFS1dtRjhzeFZxbkt4VEpjMUorbEN2emk1MjdHektJczlTcXl4SkYK"
 

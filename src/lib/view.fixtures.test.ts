@@ -1,7 +1,7 @@
 /**
  * The SQL the grid writes to sort and filter a result, per dialect, kept in
- * `view.fixtures.json` so the Rust integration tests run the same statements
- * against real databases (`src-tauri/src/drivers/view_fixtures.rs`) and check
+ * `view.fixtures.json` so the Go integration tests run the same statements
+ * against real databases (`internal/drivers/fixtures`) and check
  * the ids they return. After changing `viewSql`, regenerate the file with
  * `LQ_UPDATE_FIXTURES=1 bun test src/lib/view.fixtures.test.ts`.
  */

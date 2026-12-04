@@ -4,8 +4,8 @@
  * `execute`, and {@link toScript} adds what the editor's splitter expects.
  *
  * `ddl.fixtures.test.ts` keeps the statements for a fixed set of cases in
- * `ddl.fixtures.json`, which the Rust integration tests run against every
- * database (`src-tauri/src/drivers/ddl_fixtures.rs`).
+ * `ddl.fixtures.json`, which the Go integration tests run against every
+ * database (`internal/drivers/fixtures`).
  */
 import type { Engine, InferredType } from "../api";
 import { qualified, quoteIdent, redisArg } from "./ident";

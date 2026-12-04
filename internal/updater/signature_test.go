@@ -2,7 +2,6 @@ package updater
 
 import (
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -37,33 +36,15 @@ func throwawayKey(t *testing.T) minisign.PrivateKey {
 	return key
 }
 
-func TestPublicKeyMatchesTauriConfig(t *testing.T) {
+// The key every release since 0.1 is signed with; existing installs only
+// accept updates signed by it.
+func TestPublicKeyID(t *testing.T) {
 	key, err := ParsePublicKey(PublicKey)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if key.ID() != 0xC3B42EFDD4E426AB {
 		t.Fatalf("key id %X", key.ID())
-	}
-	raw, err := os.ReadFile(filepath.Join("..", "..", "src-tauri", "tauri.conf.json"))
-	if errors.Is(err, os.ErrNotExist) {
-		t.Skip("src-tauri is gone")
-	}
-	if err != nil {
-		t.Fatal(err)
-	}
-	var conf struct {
-		Plugins struct {
-			Updater struct {
-				Pubkey string `json:"pubkey"`
-			} `json:"updater"`
-		} `json:"plugins"`
-	}
-	if err := json.Unmarshal(raw, &conf); err != nil {
-		t.Fatal(err)
-	}
-	if conf.Plugins.Updater.Pubkey != PublicKey {
-		t.Fatal("updater.PublicKey differs from plugins.updater.pubkey in tauri.conf.json")
 	}
 }
 

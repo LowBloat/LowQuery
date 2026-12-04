@@ -41,7 +41,7 @@ const profiles: ConnectionProfile[] = [
 	},
 ];
 
-// tnsnames.ora entries as the backend reports them (see src-tauri/src/drivers/tns.rs).
+// tnsnames.ora entries as the backend reports them (see internal/drivers/oracle/tns.go).
 function tnsEntry(alias: string, host: string, port: number, service: string) {
 	return {
 		alias,
@@ -468,7 +468,7 @@ const IMPORT_SOURCES = [
 	},
 ];
 
-// What the backend returns for a tool file (see src-tauri/src/import).
+// What the backend returns for a tool file (see internal/importers).
 function importPreview(tool: string) {
 	const cand = (key: string, profile: Partial<ConnectionProfile>, extra: Record<string, unknown> = {}) => ({
 		key,

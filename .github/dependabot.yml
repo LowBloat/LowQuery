@@ -1,20 +1,15 @@
 version: 2
 updates:
-  - package-ecosystem: cargo
-    directory: /src-tauri
+  - package-ecosystem: gomod
+    directory: /
     schedule:
       interval: weekly
       day: monday
     open-pull-requests-limit: 5
-    # The Oracle driver is a pinned beta; upgrade it deliberately.
-    ignore:
-      - dependency-name: oracledb
     groups:
-      tauri:
-        patterns: ["tauri", "tauri-*"]
-      postgres:
-        patterns: ["tokio-postgres", "tokio-postgres-*", "postgres-*"]
-      rust-minor-and-patch:
+      wails:
+        patterns: ["github.com/wailsapp/*"]
+      go-minor-and-patch:
         update-types: [minor, patch]
 
   - package-ecosystem: npm
@@ -24,8 +19,6 @@ updates:
       day: monday
     open-pull-requests-limit: 5
     groups:
-      tauri:
-        patterns: ["@tauri-apps/*"]
       svelte:
         patterns: ["svelte", "svelte-check", "@sveltejs/*"]
       codemirror:

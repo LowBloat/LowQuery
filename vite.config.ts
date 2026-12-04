@@ -13,7 +13,7 @@ export default defineConfig({
 		port: 1420,
 		strictPort: true,
 		host: "127.0.0.1",
-		watch: { ignored: ["**/src-tauri/**", "**/internal/**", "**/bin/**", "**/*.go"] },
+		watch: { ignored: ["**/internal/**", "**/bin/**", "**/*.go"] },
 	},
 	build: {
 		// Builds are native per OS: WebView2 (Chromium) on Windows, WebKit on

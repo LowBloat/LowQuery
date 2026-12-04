@@ -1,13 +1,13 @@
 /**
  * The statements the sidebar menus and the table designer write (`ddl.ts`),
- * per dialect, kept in `ddl.fixtures.json` so the Rust integration tests run
- * them against real databases (`src-tauri/src/drivers/ddl_fixtures.rs`),
+ * per dialect, kept in `ddl.fixtures.json` so the Go integration tests run
+ * them against real databases (`internal/drivers/fixtures`),
  * together with a round trip of the DDL each driver reads from its catalog.
  * After changing `ddl.ts`, regenerate the file with
  * `LQ_UPDATE_FIXTURES=1 bun test src/lib/sql/ddl.fixtures.test.ts`.
  *
  * `lq_schema` (`LQ_SCHEMA` in Oracle, `lq_cql` in Cassandra) stands for the
- * test schema; the Rust side replaces it. The Cassandra keyspace must exist
+ * test schema; the Go side replaces it. The Cassandra keyspace must exist
  * before the steps run; the fixtures create and drop only `lq_ddl_schema`.
  */
 import { expect, it } from "bun:test";

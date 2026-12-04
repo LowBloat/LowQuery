@@ -32,11 +32,7 @@ vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
 
-# --- Tauri / Rust ---
-src-tauri/target/
-src-tauri/gen/
-target/
-**/*.rs.bk
+# --- Build output ---
 *.pdb
 
 # --- Tests ---

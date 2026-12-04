@@ -19,11 +19,6 @@ on:
 permissions:
   contents: read
 
-env:
-  # Debug-build driver futures (SQL Server TLS above all) need more than the
-  # 2 MiB default stack of test and tokio worker threads.
-  RUST_MIN_STACK: "16777216"
-
 concurrency:
   group: verify-${{ github.workflow }}-${{ github.ref }}
   # Cancel superseded pull request runs, but let every push to main finish.
@@ -274,92 +269,6 @@ jobs:
       - name: lowquery mcp answers
         run: bash packaging/test/mcp-smoke.sh build/macos/LowQuery.app/Contents/MacOS/lowquery
 
-  lint:
-    name: Rust format and lint
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-        with:
-          components: rustfmt, clippy
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: lint
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      # The Tauri context macro needs the frontend output folder to exist.
-      - run: mkdir -p dist
-      - name: rustfmt
-        run: cargo fmt --check --manifest-path src-tauri/Cargo.toml
-      - name: clippy
-        run: cargo clippy --locked --manifest-path src-tauri/Cargo.toml --lib --tests -- -D warnings
-
-  rust:
-    name: Rust (${{ matrix.os }})
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [windows-2022, ubuntu-22.04, macos-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-      - name: Install Linux desktop dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libdbus-1-dev
-      - name: Create frontend output folder
-        shell: bash
-        run: mkdir -p dist
-      - name: Rust tests
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
-
-  postgres:
-    name: PostgreSQL integration (${{ matrix.postgres }})
-    runs-on: ubuntu-22.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        postgres: ["13", "17"]
-    services:
-      postgres:
-        image: postgres:${{ matrix.postgres }}
-        env:
-          POSTGRES_PASSWORD: lowquery
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
-    env:
-      LQ_PG_HOST: localhost
-      LQ_PG_PORT: "5432"
-      LQ_PG_USER: postgres
-      LQ_PG_PASSWORD: lowquery
-      LQ_PG_DB: postgres
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: postgres
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      - run: mkdir -p dist
-      - name: Integration tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml postgres -- --ignored --test-threads=1
-
   oracle:
     name: Oracle integration (${{ matrix.name }})
     runs-on: ubuntu-22.04
@@ -399,18 +308,6 @@ jobs:
           go-version-file: go.mod
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/oracle/... ./internal/transfer/... ./internal/mcp/...
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: oracle-${{ matrix.service }}
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      - run: mkdir -p dist
-      - name: Integration tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml oracle -- --ignored --test-threads=1
 
   mysql:
     name: ${{ matrix.name }} integration
@@ -453,20 +350,6 @@ jobs:
           go-version-file: go.mod
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/mysql/... ./internal/transfer/... ./internal/mcp/...
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: mysql
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      - run: mkdir -p dist
-      - name: Integration tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml drivers::mysql -- --ignored --test-threads=1
-      - name: MCP tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml mcp_mysql -- --ignored --test-threads=1
 
   sqlserver:
     name: SQL Server 2022 integration
@@ -495,20 +378,6 @@ jobs:
           go-version-file: go.mod
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/sqlserver/... ./internal/transfer/... ./internal/mcp/...
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: sqlserver
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      - run: mkdir -p dist
-      - name: Integration tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml drivers::sqlserver -- --ignored --test-threads=1
-      - name: MCP tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml mcp_sqlserver -- --ignored --test-threads=1
 
   redis:
     name: ${{ matrix.name }} integration
@@ -536,20 +405,6 @@ jobs:
           go-version-file: go.mod
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/redis/... ./internal/transfer/... ./internal/mcp/...
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: redis
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      - run: mkdir -p dist
-      - name: Integration tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml drivers::redis_db -- --ignored --test-threads=1
-      - name: MCP tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml mcp_redis -- --ignored --test-threads=1
 
   cassandra:
     name: Cassandra ${{ matrix.version }} integration
@@ -580,25 +435,7 @@ jobs:
           go-version-file: go.mod
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/cassandra/... ./internal/transfer/... ./internal/mcp/...
-      - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
-      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2
-        with:
-          workspaces: src-tauri
-          key: cassandra
-      - name: Install Linux desktop dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev libssl-dev libdbus-1-dev
-      - run: mkdir -p dist
-      - name: Integration tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml drivers::cassandra -- --ignored --test-threads=1
-      - name: MCP tests against a real server
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml mcp_cassandra -- --ignored --test-threads=1
-      - name: Export and import round trip
-        run: cargo test --locked --lib --manifest-path src-tauri/Cargo.toml cassandra_export_import -- --ignored --test-threads=1
 
-  # Builds the native Arch package the release publishes, from the Go build.
-  # Manual runs only: pull requests do not need the Arch container.
   arch-package:
     name: Arch Linux package
     if: github.event_name == 'workflow_dispatch'

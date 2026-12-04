@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
 import { accelerator, appMenu, describeNativeMenu, runNativeMenuAction, shortcutLabel } from "./app-menu";
-import base from "../../src-tauri/tauri.conf.json";
-import mac from "../../src-tauri/tauri.macos.conf.json";
 
 const item = (label: string) => ({ label, action: () => {} });
 const separator = { separator: true } as const;
@@ -52,15 +50,4 @@ test("the native menu bar description maps ids back to actions", () => {
 	for (const id of ["file/New query", "file/Close tab", "view/Dark theme#2", "about", "unknown"]) runNativeMenuAction(id, actions);
 	// Disabled entries and unknown ids do nothing.
 	expect(ran).toEqual(["new", "dark2", "about"]);
-});
-
-// tauri.macos.conf.json replaces the whole windows array (JSON merge patch),
-// so it must repeat every other window setting.
-test("the macOS window differs only in its title bar", () => {
-	const { decorations, titleBarStyle, hiddenTitle, ...macWindow } = mac.app.windows[0];
-	const { decorations: baseDecorations, ...baseWindow } = base.app.windows[0];
-	expect(macWindow).toEqual(baseWindow);
-	expect(baseDecorations).toBe(false);
-	expect(base.app.windows[0].visible).toBe(false);
-	expect({ decorations, titleBarStyle, hiddenTitle }).toEqual({ decorations: true, titleBarStyle: "Overlay", hiddenTitle: true });
 });
