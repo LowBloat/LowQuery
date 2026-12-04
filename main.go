@@ -38,14 +38,11 @@ func main() {
 	}
 	_ = json.Unmarshal(packageJSON, &pkg)
 
-	configDir, err := os.UserConfigDir()
+	configDir, err := profiles.ConfigDir()
 	if err != nil {
 		log.Fatalf("user configuration directory unavailable: %v", err)
 	}
-	// Same folder the first releases used: %APPDATA%\LowBloat\LowQuery\config
-	// on Windows, ~/Library/Application Support/dev.LowBloat.LowQuery on
-	// macOS, ~/.config/lowquery on Linux.
-	store, err := profiles.NewStore(appConfigDir(configDir))
+	store, err := profiles.NewStore(configDir)
 	if err != nil {
 		log.Fatalf("could not create the configuration directory: %v", err)
 	}
@@ -99,17 +96,6 @@ func main() {
 
 	if err := wails.Run(); err != nil {
 		log.Fatal(err)
-	}
-}
-
-func appConfigDir(base string) string {
-	switch {
-	case filepath.Base(base) == "Application Support": // macOS
-		return filepath.Join(base, "dev.LowBloat.LowQuery")
-	case os.PathSeparator == '\\': // Windows: %APPDATA%
-		return filepath.Join(base, "LowBloat", "LowQuery", "config")
-	default:
-		return filepath.Join(base, "lowquery")
 	}
 }
 

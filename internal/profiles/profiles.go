@@ -25,6 +25,28 @@ type Store struct {
 	mu   sync.Mutex
 }
 
+// ConfigDir is the folder with connections.json and the AI activity log, the
+// same one the first releases used: %APPDATA%\LowBloat\LowQuery\config on
+// Windows, ~/Library/Application Support/dev.LowBloat.LowQuery on macOS,
+// ~/.config/lowquery on Linux.
+func ConfigDir() (string, error) {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", err
+	}
+	switch {
+	case filepath.Base(base) == "Application Support": // macOS
+		return filepath.Join(base, "dev.LowBloat.LowQuery"), nil
+	case os.PathSeparator == '\\': // Windows: %APPDATA%
+		return filepath.Join(base, "LowBloat", "LowQuery", "config"), nil
+	default:
+		return filepath.Join(base, "lowquery"), nil
+	}
+}
+
+// Dir is the folder the store keeps connections.json in.
+func (s *Store) Dir() string { return filepath.Dir(s.path) }
+
 func NewStore(configDir string) (*Store, error) {
 	if err := os.MkdirAll(configDir, 0o755); err != nil {
 		return nil, err
