@@ -10,7 +10,7 @@ import (
 
 func args(t *testing.T, line string) []string {
 	t.Helper()
-	raw, err := splitArgs(line)
+	raw, err := SplitArgs(line)
 	if err != nil {
 		t.Fatalf("%s: %v", line, err)
 	}
@@ -30,7 +30,7 @@ func eq(t *testing.T, got, want any) {
 
 func splitErr(t *testing.T, line string) *apperr.Error {
 	t.Helper()
-	_, err := splitArgs(line)
+	_, err := SplitArgs(line)
 	if err == nil {
 		t.Fatalf("%s: no error", line)
 	}
@@ -50,7 +50,7 @@ func TestSplitsLikeRedisCli(t *testing.T) {
 	eq(t, args(t, "ECHO ação"), []string{"ECHO", "ação"})
 	eq(t, args(t, "   \n "), []string{})
 
-	raw, err := splitArgs(`SET k "\xff\x41\xZZ"`)
+	raw, err := SplitArgs(`SET k "\xff\x41\xZZ"`)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ type table struct {
 
 func tab(t *testing.T, name, line string, v value, maxRows int) table {
 	t.Helper()
-	a, err := splitArgs(line)
+	a, err := SplitArgs(line)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestMapsErrorsAndKinds(t *testing.T) {
 func TestTracksMulti(t *testing.T) {
 	var st state
 	a := func(l string) [][]byte {
-		v, err := splitArgs(l)
+		v, err := SplitArgs(l)
 		if err != nil {
 			t.Fatal(err)
 		}

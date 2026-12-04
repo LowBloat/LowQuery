@@ -15,6 +15,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/LowBloat/LowQuery/internal/app"
+	"github.com/LowBloat/LowQuery/internal/mcp"
 	"github.com/LowBloat/LowQuery/internal/profiles"
 )
 
@@ -41,6 +42,12 @@ func main() {
 	configDir, err := profiles.ConfigDir()
 	if err != nil {
 		log.Fatalf("user configuration directory unavailable: %v", err)
+	}
+
+	// `lowquery mcp`: MCP server for AI agents over stdio, without a window.
+	if len(os.Args) > 1 && os.Args[1] == "mcp" {
+		mcp.Run(configDir, pkg.Version)
+		return
 	}
 	store, err := profiles.NewStore(configDir)
 	if err != nil {

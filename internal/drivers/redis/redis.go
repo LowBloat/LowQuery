@@ -366,7 +366,7 @@ func (s *Session) Execute(ctx context.Context, req model.ExecRequest) (*model.Ex
 	var args [][]byte
 	if !strings.HasPrefix(text, "#") && !strings.HasPrefix(text, "//") {
 		var err error
-		if args, err = splitArgs(req.SQL); err != nil {
+		if args, err = SplitArgs(req.SQL); err != nil {
 			return nil, err
 		}
 	}

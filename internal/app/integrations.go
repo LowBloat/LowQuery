@@ -5,6 +5,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/aisetup"
 	"github.com/LowBloat/LowQuery/internal/importers"
+	"github.com/LowBloat/LowQuery/internal/mcp"
 )
 
 // integrationCommands adds the commands that deal with other tools:
@@ -35,5 +36,18 @@ func (a *App) integrationCommands(m map[string]handler) {
 		ID string `json:"id"`
 	}) (string, error) {
 		return aisetup.ConnectClient(p.ID)
+	})
+	// What agents did through `lowquery mcp`, newest first.
+	m["ai_activity"] = command(func(ctx context.Context, p struct {
+		Limit *int `json:"limit"`
+	}) ([]mcp.AuditEntry, error) {
+		limit := 200
+		if p.Limit != nil {
+			limit = max(0, min(*p.Limit, 2000))
+		}
+		return nonNil(mcp.ReadRecent(a.profiles.Dir(), limit))
+	})
+	m["ai_activity_clear"] = command(func(ctx context.Context, _ none) (any, error) {
+		return nil, mcp.ClearActivity(a.profiles.Dir())
 	})
 }

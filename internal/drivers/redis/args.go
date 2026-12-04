@@ -28,10 +28,10 @@ func hexValue(c byte) (byte, bool) {
 	return 0, false
 }
 
-// splitArgs splits a command line into arguments the way redis-cli does:
+// SplitArgs splits a command line into arguments the way redis-cli does:
 // double quotes take \n \r \t \b \a \\ \" and \xHH, single quotes only \',
 // and a closing quote must be followed by a space or the end.
-func splitArgs(line string) ([][]byte, error) {
+func SplitArgs(line string) ([][]byte, error) {
 	b := []byte(line)
 	invalidAt := func(message string, at int) error {
 		e := apperr.New(apperr.Invalid, message)
