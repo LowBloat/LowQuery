@@ -192,17 +192,11 @@ func (a *App) commands() map[string]handler {
 		}) (any, error) {
 			return nil, revealInFolder(p.Path)
 		}),
-		// Self-update arrives with the installers; until then this build
-		// only learns about new versions.
-		"update_policy": command(func(ctx context.Context, _ none) (map[string]any, error) {
-			return map[string]any{"channel": "portable", "canInstall": false, "target": nil}, nil
-		}),
-		"update_check": command(func(ctx context.Context, _ none) (*availableUpdate, error) {
-			return a.checkUpdate(ctx)
-		}),
 	}
 	a.transferCommands(m)
 	a.integrationCommands(m)
+	a.updateCommands(m)
+	a.desktopCommands(m)
 	return m
 }
 

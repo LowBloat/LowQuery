@@ -24,6 +24,7 @@ type App struct {
 	profiles *profiles.Store
 	window   Window
 	emit     func(event string, data any)
+	quit     func()
 	jobs     transfer.Jobs
 
 	mu       sync.RWMutex
@@ -51,6 +52,10 @@ func (a *App) SetWindow(w Window) { a.window = w }
 // SetEmitter connects the function that sends events to the interface
 // (transfer progress, for example).
 func (a *App) SetEmitter(emit func(event string, data any)) { a.emit = emit }
+
+// SetQuit connects the function that closes the app (to let an installer
+// replace it, for example).
+func (a *App) SetQuit(quit func()) { a.quit = quit }
 
 // Emit sends an event to the interface; without an emitter it does nothing.
 func (a *App) Emit(event string, data any) {

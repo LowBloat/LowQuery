@@ -98,6 +98,7 @@ func main() {
 	})
 	frame := &mainWindow{win: win}
 	backend.SetWindow(frame)
+	backend.SetQuit(wails.Quit)
 	backend.SetEmitter(func(event string, data any) { wails.Event.Emit(event, data) })
 	time.AfterFunc(firstShowFallback, frame.showFirstTime)
 
