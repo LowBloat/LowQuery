@@ -6,6 +6,7 @@ import (
 	"os"
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
+	"github.com/LowBloat/LowQuery/internal/drivers/oracle"
 	"github.com/LowBloat/LowQuery/internal/model"
 	"github.com/LowBloat/LowQuery/internal/textcodec"
 )
@@ -167,6 +168,14 @@ func (a *App) commands() map[string]handler {
 		}),
 
 		// Host services the Tauri plugins used to provide.
+		"oracle_tns_sources": command(func(ctx context.Context, _ none) ([]oracle.TNSSource, error) {
+			return oracle.TNSSources(), nil
+		}),
+		"oracle_tns_folder": command(func(ctx context.Context, p struct {
+			Path string `json:"path"`
+		}) (*oracle.TNSSource, error) {
+			return oracle.TNSFolder(p.Path)
+		}),
 		"app_version": command(func(ctx context.Context, _ none) (string, error) {
 			return a.version, nil
 		}),

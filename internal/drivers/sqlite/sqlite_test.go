@@ -40,13 +40,33 @@ type tempDB struct {
 // closed before the directory is removed.
 func newTempDB(t *testing.T, name string) *tempDB {
 	t.Helper()
-	dir := t.TempDir()
+	dir := tempDir(t)
 	s, err := Connect(bg, profile(filepath.Join(dir, name+".db"), true))
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return &tempDB{t: t, dir: dir, s: s}
+}
+
+// tempDir is t.TempDir without failing the test when the folder cannot be
+// removed: on Windows an antivirus may still hold a database file that was
+// just closed.
+func tempDir(t *testing.T) string {
+	t.Helper()
+	dir, err := os.MkdirTemp("", "lq-sqlite-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		for range 20 {
+			if os.RemoveAll(dir) == nil {
+				return
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	})
+	return dir
 }
 
 func (db *tempDB) run(sql string) *model.ExecResult {
@@ -514,7 +534,7 @@ func TestContextStopsQuery(t *testing.T) {
 }
 
 func TestCreatesFileOnlyWhenAsked(t *testing.T) {
-	dir := t.TempDir()
+	dir := tempDir(t)
 	path := filepath.Join(dir, "create.db")
 	_, err := Connect(bg, profile(path, false))
 	e := asApp(t, err)
