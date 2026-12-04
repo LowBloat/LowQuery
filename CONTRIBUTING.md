@@ -1,6 +1,6 @@
 # Contributing to LowQuery
 
-LowQuery is an open-source SQL client built with Svelte, TypeScript, Tauri and Rust. Contributions can include bug fixes, database support, documentation, accessibility improvements and tests.
+LowQuery is an open-source SQL client built with Svelte, TypeScript, Go and Wails. Contributions can include bug fixes, database support, documentation, accessibility improvements and tests.
 
 Keep repository documentation, issues and pull requests in English so contributors around the world can participate.
 
@@ -19,7 +19,7 @@ Never include passwords, connection strings with credentials or real business da
 
 ## Set up development
 
-Install [Bun](https://bun.sh/), the stable [Rust toolchain](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/) for your operating system. No Oracle Client or Instant Client is needed.
+Install [Bun](https://bun.sh/) and [Go](https://go.dev/dl/) (the version in `go.mod`). On Linux, also install the GTK 3 and WebKitGTK 4.1 development packages (`libgtk-3-dev libwebkit2gtk-4.1-dev` on Debian and Ubuntu). No Oracle Client or Instant Client is needed.
 
 Fork the repository, then clone your fork and create a branch:
 
@@ -28,7 +28,7 @@ git clone https://github.com/YOUR-USERNAME/LowQuery.git
 cd LowQuery
 git switch -c fix/short-description
 bun install --frozen-lockfile
-bun run tauri dev
+bun run app
 ```
 
 To work on the interface without a database, run `bun run dev` and open http://localhost:1420. A development-only mock backend answers every command; add `?demo` to the URL to start with a sample query and result.
@@ -41,20 +41,19 @@ Run the checks relevant to your change:
 bun run check
 bun test
 bun run build
-cargo fmt --check --manifest-path src-tauri/Cargo.toml
-cargo clippy --manifest-path src-tauri/Cargo.toml --lib --tests -- -D warnings
-cargo test --locked --lib --manifest-path src-tauri/Cargo.toml
+gofmt -l internal main.go tools
+go vet ./...
+go test ./...
 ```
 
 Driver changes need integration tests against a real server. Copy `.env.example` to `.env.test` (it is ignored by git), fill in a test database and run:
 
 ```bash
-cd src-tauri
-set -a; source ../.env.test; set +a
-cargo test --lib -- --ignored --test-threads=1
+set -a; source .env.test; set +a
+go test -count=1 ./internal/...
 ```
 
-SQLite tests need no server and always run. CI runs the server tests against PostgreSQL 13 and 17, Oracle Database Free, MySQL 8.4, MariaDB 11.4, SQL Server 2022, Redis 7.4, Valkey 8 and Apache Cassandra 4.1 and 5.0 in containers, so a pull request shows whether a change works on every engine. For a bug fix, add a regression test that fails without the fix.
+Each engine's tests run only when its `LQ_*` variables are set; SQLite tests need no server and always run. CI runs the server tests against PostgreSQL 13 and 17, Oracle Database Free, MySQL 8.4, MariaDB 11.4, SQL Server 2022, Redis 7.4, Valkey 8 and Apache Cassandra 4.1 and 5.0 in containers, so a pull request shows whether a change works on every engine. For a bug fix, add a regression test that fails without the fix.
 
 ## Open a pull request
 

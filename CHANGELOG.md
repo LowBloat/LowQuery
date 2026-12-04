@@ -4,6 +4,21 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+- **LowQuery now runs on Go and Wails instead of Rust and Tauri.** It has the same window, connections, drivers, export and import, AI agents (MCP) and connection importers. Every driver passes the same tests against real servers in CI: PostgreSQL 13 and 17, Oracle 21c and 23ai, MySQL 8.4, MariaDB 11.4, SQL Server 2022, Redis 7.4, Valkey 8, and Cassandra 4.1 and 5.0.
+  - **Installed copies update as usual.**
+    - The Windows setup installs over the previous version in the same folder and keeps its shortcuts.
+    - `.deb`, `.rpm`, AppImage and the macOS app replace the previous version in place.
+  - **Kept from the previous version:**
+    - saved connections and passwords;
+    - open query tabs and their SQL, export preferences and the sidebar width.
+  - **Oracle:** Cancel now interrupts a running statement.
+  - **SQL Server:** `PRINT` and `RAISERROR` messages show in the messages panel.
+
+### Removed
+- **The Windows MSI.** MSI installs update to the setup: it removes the MSI copy, which needs administrator rights once, and installs per user.
+- **macOS 10.13 to 11.** The app now needs macOS 12 or later.
+
 ## [0.5.7] - 2026-11-27
 
 ### Changed

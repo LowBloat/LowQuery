@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128@2x.png" alt="LowQuery logo" width="112">
+  <img src="packaging/icons/128x128@2x.png" alt="LowQuery logo" width="112">
 </p>
 
 <h1 align="center">LowQuery</h1>
@@ -25,17 +25,17 @@
 
 ---
 
-LowQuery is an **open-source desktop SQL client** for Windows, Linux and macOS. It connects to **PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis and Apache Cassandra**, and treats each one as itself: every engine goes through its own native driver and protocol, with server-side row limits, exact values and the script rules of that engine. Oracle needs **no Oracle Client or Instant Client**. The app is built with Tauri and Rust, so it starts fast and stays small.
+LowQuery is an **open-source desktop SQL client** for Windows, Linux and macOS. It connects to **PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis and Apache Cassandra**, and treats each one as itself: every engine goes through its own native driver and protocol, with server-side row limits, exact values and the script rules of that engine. Oracle needs **no Oracle Client or Instant Client**. The app is built with Go and Wails on the system webview, so it starts fast and stays small.
 
 | Database | How LowQuery connects |
 | --- | --- |
-| PostgreSQL | Extended protocol with [`tokio-postgres`](https://crates.io/crates/tokio-postgres) |
-| Oracle | [`oracledb`](https://github.com/oracle/rust-oracledb), Oracle's official thin driver in pure Rust |
-| MySQL and MariaDB | Native protocol with [`mysql_async`](https://crates.io/crates/mysql_async) |
-| SQL Server and Azure SQL | TDS protocol with [`tiberius`](https://crates.io/crates/tiberius), SQL logins or Windows accounts |
-| SQLite | Embedded engine ([`rusqlite`](https://crates.io/crates/rusqlite)), opens local database files |
-| Redis and Valkey | RESP3 with [`redis-rs`](https://crates.io/crates/redis): redis-cli commands, results as tables, keys browsed by type |
-| Apache Cassandra | CQL native protocol with [`scylla`](https://crates.io/crates/scylla) (Cassandra 3.x to 5.x): keyspaces, tables, views, types and functions from `system_schema`, exact CQL values |
+| PostgreSQL | Extended protocol with [`pgx`](https://github.com/jackc/pgx)'s `pgconn` |
+| Oracle | [`go-ora`](https://github.com/sijms/go-ora), a thin driver in pure Go |
+| MySQL and MariaDB | Native protocol; the handshake from [`go-sql-driver/mysql`](https://github.com/go-sql-driver/mysql) |
+| SQL Server and Azure SQL | TDS protocol with [`go-mssqldb`](https://github.com/microsoft/go-mssqldb), SQL logins or Windows accounts |
+| SQLite | Embedded engine ([`ncruces/go-sqlite3`](https://github.com/ncruces/go-sqlite3), no C compiler needed), opens local database files |
+| Redis and Valkey | RESP3 with [`go-redis`](https://github.com/redis/go-redis): redis-cli commands, results as tables, keys browsed by type |
+| Apache Cassandra | CQL native protocol with [`gocql`](https://github.com/apache/cassandra-gocql-driver) (Cassandra 3.x to 5.x): keyspaces, tables, views, types and functions from `system_schema`, exact CQL values |
 
 ![LowQuery on Windows with the schema browser, SQL editor and result grid](assets/screenshots/lowquery-desktop.png)
 
@@ -117,9 +117,9 @@ gh attestation verify LowQuery-<version>-linux-x64.AppImage --repo LowBloat/LowQ
 | Database | Row limit | Values | Server messages | Cancel | Scripts |
 | --- | --- | --- | --- | --- | --- |
 | PostgreSQL | Portal executed with `max_rows` | Binary format decoded per type into server-style text: exact NUMERIC, infinite dates, intervals, arrays, ranges | `NOTICE`, `WARNING` | Server cancel protocol | `;`, `$$` bodies, nested comments, `E''` strings |
-| Oracle | `prefetch_rows` and fetch size sized from the limit | NUMBER, DATE, TIMESTAMP with time zone, RAW/BLOB, CLOB, JSON, VECTOR, intervals | `DBMS_OUTPUT` | Not in the driver yet; scripts stop before the next statement | `;` for SQL, `/` for PL/SQL, `q'[...]'` strings |
+| Oracle | Prefetch and fetch size sized from the limit | NUMBER, DATE, TIMESTAMP with time zone, RAW/BLOB, CLOB, JSON, VECTOR, intervals | `DBMS_OUTPUT` | Interrupts the running statement | `;` for SQL, `/` for PL/SQL, `q'[...]'` strings |
 | MySQL, MariaDB | `sql_select_limit` on the server | Text protocol: exact DECIMAL, unsigned BIGINT, zero dates, binary as hex | `SHOW WARNINGS` | `KILL QUERY` from a second connection | `DELIMITER`, `#` comments, backticks, backslash escapes |
-| SQL Server, Azure SQL | `SET ROWCOUNT` for plain SELECT batches | Exact decimal, datetime2 and datetimeoffset precision, uniqueidentifier, binary as hex | Not exposed by the driver yet | TDS attention | `GO` batches, `BEGIN...END` blocks, `[brackets]` |
+| SQL Server, Azure SQL | `SET ROWCOUNT` for plain SELECT batches | Exact decimal, datetime2 and datetimeoffset precision, uniqueidentifier, binary as hex | `PRINT`, `RAISERROR` below severity 11 | TDS attention | `GO` batches, `BEGIN...END` blocks, `[brackets]` |
 | SQLite | Stops stepping at the limit | Storage class and declared type; blobs as hex | — | `sqlite3_interrupt` | Trigger bodies, `[brackets]`, backticks |
 | Redis, Valkey | Long replies cut at the limit; the tree uses `SCAN` | RESP3 types: maps as field/value, `WITHSCORES` as member/score, `INFO` as rows | — | `CLIENT UNBLOCK` for blocking commands | One redis-cli command per line, `#` comments |
 | Apache Cassandra | Paging: the page size comes from the limit and reading stops there | Exact `varint` and `decimal`, `timestamp`, `date`, `time`, `duration`, `uuid`, blobs as hex; collections, tuples, UDTs and vectors as CQL literals | Server warnings (tombstones, aggregations without a partition key) | Stops waiting; CQL cannot cancel on the server | `;`, `BEGIN BATCH ... APPLY BATCH` as one statement, `$$` bodies, `--`, `//` and `/* */` comments |
@@ -132,20 +132,19 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the code layout and how a 
 
 ## Build from source
 
-Install [Bun](https://bun.sh), the stable [Rust toolchain](https://rustup.rs/) and the [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/).
+Install [Bun](https://bun.sh) and [Go](https://go.dev/dl/) (the version in `go.mod`). On Linux, also install the GTK 3 and WebKitGTK 4.1 development packages (`libgtk-3-dev libwebkit2gtk-4.1-dev` on Debian and Ubuntu). Windows uses the WebView2 runtime that ships with Windows 10 and 11.
 
 ```bash
 git clone https://github.com/LowBloat/LowQuery.git
 cd LowQuery
 bun install
-bun run tauri dev
+bun run app
 ```
 
-`bun run tauri build --no-bundle` builds the app for your system. Installers are also signed for the updater, so a full `bun run tauri build` needs the signing key; without it, disable that step with `bun run tauri build -c '{"bundle":{"createUpdaterArtifacts":false}}'`. To work only on the interface, `bun run dev` serves it at http://localhost:1420 with a development mock backend.
+`bun run app` starts the interface with hot reload inside the desktop window. `bun run build:app` builds `bin/LowQuery.exe` on Windows; `bun run package:windows`, `package:linux` and `package:macos` build the installers and packages of a release (see `packaging/`). Release files are signed for the updater in CI only. To work only on the interface, `bun run dev` serves it at http://localhost:1420 with a development mock backend.
 
 ## Roadmap
 
-- Interrupt a running Oracle call when the driver exposes it.
 - Bind variables (`:name`, `$1`) with a value dialog.
 - Fetch more rows on demand without running the query again.
 - Execution plans (`EXPLAIN`, `DBMS_XPLAN`).

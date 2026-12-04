@@ -23,5 +23,5 @@ body:
   - type: textarea
     id: driver
     attributes:
-      label: Known Rust drivers or protocol notes
+      label: Known Go drivers or protocol notes
       description: Optional. Links to drivers, protocol documentation or tools that handle this engine well.

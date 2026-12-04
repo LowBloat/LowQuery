@@ -46,15 +46,15 @@ Read-only access does not rely on the agent's good behaviour. Every call goes th
    | --- | --- | --- |
    | PostgreSQL | `SET SESSION CHARACTERISTICS AS TRANSACTION READ ONLY` | read-only transaction, rolled back |
    | MySQL, MariaDB | `SET SESSION TRANSACTION READ ONLY` | `START TRANSACTION READ ONLY`, rolled back |
-   | Oracle | manual commit | `SET TRANSACTION READ ONLY`, rolled back |
+   | Oracle | manual commit | `SET TRANSACTION READ ONLY` (not for `explain`, which writes `PLAN_TABLE`), rolled back |
    | SQL Server | implicit transactions | always rolled back |
-   | SQLite | file opened read-only (`mode=ro`) and `PRAGMA query_only` | rolled back |
+   | SQLite | file opened read-only (`mode=ro`) when it can be, and `PRAGMA query_only` | rolled back |
    | Redis | | allowlist of read commands; `KEYS` refused in favour of `SCAN` |
    | Cassandra | | CQL has no read-only transaction: only `SELECT` and `LIST` pass the classifier, and `USE` is refused so no call changes the session keyspace (names are written `keyspace.table`) |
 
 On **Read and write** connections, `execute` runs with autocommit. Transaction control (`BEGIN`, `COMMIT`, `SET autocommit`...) is refused (on Cassandra: `BEGIN TRANSACTION`, `COMMIT`, `ROLLBACK`; `BEGIN BATCH` is allowed), and a statement that leaves a transaction open is rolled back.
 
-Every call has a time limit (30 seconds, or `LOWQUERY_MCP_TIMEOUT` in seconds), after which the statement is cancelled on the server.
+Every call has a time limit (30 seconds, or `LOWQUERY_MCP_TIMEOUT` in seconds). When it runs out, or the client cancels the call, LowQuery cancels the statement through the driver; on Cassandra, which has no server-side cancel, it only stops waiting. A session that does not stop in time is dropped and a new one is opened for the next call.
 
 The database still decides what its user may do. For production databases, give agents a connection whose database user has only the rights they need: a read-only role is stronger than any client-side check. Side effects the database runs outside the transaction (an Oracle autonomous transaction inside a function, for example) cannot be rolled back by LowQuery.
 
