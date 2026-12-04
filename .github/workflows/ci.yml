@@ -101,6 +101,19 @@ jobs:
           go-version-file: go.mod
       - run: bun install --frozen-lockfile
       - run: bun run build:app
+      # The release binary is a GUI-subsystem program; AI clients still
+      # start it as `LowQuery.exe mcp` and talk over its stdin and stdout.
+      - name: lowquery mcp answers over stdio
+        shell: bash
+        run: |
+          printf '%s\n' \
+            '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}' \
+            '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
+            '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' \
+            | timeout 60 bin/LowQuery.exe mcp > mcp-out.txt
+          cat mcp-out.txt
+          grep -q '"serverInfo"' mcp-out.txt
+          grep -q '"list_connections"' mcp-out.txt
 
   lint:
     name: Rust format and lint
