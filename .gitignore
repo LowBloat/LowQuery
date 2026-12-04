@@ -48,6 +48,8 @@ blob-report/
 !.env.example
 *.pem
 *.key
+# Throwaway minisign key that signs the updater test fixtures; not a release key.
+!internal/updater/testdata/throwaway.key
 *.p12
 *.pfx
 *.jks
