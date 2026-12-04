@@ -418,11 +418,19 @@ func TestConcurrentCallsAndCancel(t *testing.T) {
 	if showRows(rowsOf(r)) != "[3]" {
 		t.Fatalf("after cancel: %v", r)
 	}
-	log, _ := ReadRecent(dir, 100)
+	// The cancelled call writes its entry after it frees the connection, so
+	// the query above can finish first.
+	var log []AuditEntry
 	cancelled := false
-	for _, e := range log {
-		if e.Error != nil && strings.Contains(*e.Error, "The client cancelled the call.") {
-			cancelled = true
+	for deadline := time.Now().Add(5 * time.Second); !cancelled && time.Now().Before(deadline); {
+		log, _ = ReadRecent(dir, 100)
+		for _, e := range log {
+			if e.Error != nil && strings.Contains(*e.Error, "The client cancelled the call.") {
+				cancelled = true
+			}
+		}
+		if !cancelled {
+			time.Sleep(50 * time.Millisecond)
 		}
 	}
 	if !cancelled {
