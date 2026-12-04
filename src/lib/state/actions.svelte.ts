@@ -1,5 +1,5 @@
 import { toast } from "@codeatlasdev/ui";
-import { revealItemInDir } from "@tauri-apps/plugin-opener";
+import { revealItemInDir } from "../host";
 import { api, asAppError, errorText, type ConnectionProfile, type DbColumn } from "../api";
 import { engineInfo } from "../engines";
 import { connectionSummary } from "../summary";

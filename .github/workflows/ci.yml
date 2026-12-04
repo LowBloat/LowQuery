@@ -56,6 +56,52 @@ jobs:
             exit 1
           fi
 
+  go:
+    name: Go backend (PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ["13", "17"]
+    services:
+      postgres:
+        image: postgres:${{ matrix.postgres }}
+        env:
+          POSTGRES_PASSWORD: lowquery
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      LQ_PG_HOST: localhost
+      LQ_PG_PORT: "5432"
+      LQ_PG_USER: postgres
+      LQ_PG_PASSWORD: lowquery
+      LQ_PG_DB: postgres
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Formatting
+        run: test -z "$(gofmt -l internal main.go)"
+      - run: go vet ./internal/...
+      - name: Unit and integration tests
+        run: go test -count=1 ./internal/...
+
+  go-app:
+    name: Go app build (Windows)
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: bun install --frozen-lockfile
+      - run: bun run build:app
+
   lint:
     name: Rust format and lint
     runs-on: ubuntu-22.04

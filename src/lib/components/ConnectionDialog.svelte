@@ -14,7 +14,7 @@
 		Combobox,
 	} from "@codeatlasdev/ui";
 	import { FolderOpen, FilePlus2, ArrowLeft, Search } from "@lucide/svelte";
-	import { open as openFile, save as saveFile } from "@tauri-apps/plugin-dialog";
+	import { openDialog as openFile, saveDialog as saveFile } from "../host";
 	import OracleClientPicker from "./OracleClientPicker.svelte";
 	import EngineLogo from "./EngineLogo.svelte";
 	import { tns, describeEntry } from "../state/tns.svelte";

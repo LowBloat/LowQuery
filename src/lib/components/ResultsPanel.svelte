@@ -15,8 +15,7 @@
 		Save,
 		Undo2,
 	} from "@lucide/svelte";
-	import { invoke } from "@tauri-apps/api/core";
-	import { save } from "@tauri-apps/plugin-dialog";
+	import { invoke, saveDialog as save } from "../host";
 	import ResultGrid from "./ResultGrid.svelte";
 	import { workspace, type QueryTab, type ResultSet } from "../state/workspace.svelte";
 	import { pendingCount } from "../state/edits";

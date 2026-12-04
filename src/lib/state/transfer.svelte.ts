@@ -1,6 +1,5 @@
 import { toast } from "@codeatlasdev/ui";
-import { listen } from "@tauri-apps/api/event";
-import { open } from "@tauri-apps/plugin-dialog";
+import { listen, openDialog as open } from "../host";
 import {
 	api,
 	asAppError,

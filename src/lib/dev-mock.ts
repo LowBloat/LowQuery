@@ -1,8 +1,8 @@
 /**
- * Mock backend for developing the UI in a browser, without Tauri.
+ * Mock backend for developing the UI in a browser, outside the desktop app.
  * Loaded only by `vite dev` when the page is not running inside the app.
  */
-import { mockIPC } from "@tauri-apps/api/mocks";
+import { setMockHandler } from "./host";
 import type { ApplyResult, ConnectionProfile, DbColumn, EditTarget, ExecResult, RowChange } from "./api";
 import { emptyProfile } from "./api";
 import { workspace } from "./state/workspace.svelte";
@@ -539,7 +539,7 @@ export function installDevMock() {
 	let n = 0;
 	const sessionEngines = new Map<string, string>();
 	const isCql = (args: Record<string, any>) => sessionEngines.get(args.sessionId) === "cassandra";
-	mockIPC(async (cmd, payload) => {
+	setMockHandler(async (cmd, payload) => {
 		const args = (payload ?? {}) as Record<string, any>;
 		await new Promise((r) => setTimeout(r, 120));
 		switch (cmd) {

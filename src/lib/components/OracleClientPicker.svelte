@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { Select, Button, toast } from "@codeatlasdev/ui";
 	import { FolderOpen } from "@lucide/svelte";
-	import { open as openDialog } from "@tauri-apps/plugin-dialog";
+	import { openDialog } from "../host";
 	import { asAppError, errorText } from "../api";
 	import { tns } from "../state/tns.svelte";
 

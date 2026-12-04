@@ -1,4 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
+import { invoke } from "./host";
 import { ENGINES, engineInfo, type Engine } from "./engines";
 
 export type { Engine } from "./engines";

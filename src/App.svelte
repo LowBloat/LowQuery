@@ -1,9 +1,7 @@
 <script lang="ts">
 	import { onMount } from "svelte";
 	import { Drawer, Toaster, colorScheme, toast } from "@codeatlasdev/ui";
-	import { getVersion } from "@tauri-apps/api/app";
-	import { openUrl } from "@tauri-apps/plugin-opener";
-	import { exit } from "@tauri-apps/plugin-process";
+	import { exitApp, getVersion, openUrl } from "./lib/host";
 	import TitleBar from "./lib/components/TitleBar.svelte";
 	import { IS_MAC, appMenu, setNativeAppMenu } from "./lib/app-menu";
 	import { windowFrame } from "./lib/state/window-frame.svelte";
@@ -100,7 +98,7 @@
 				SEPARATOR,
 				{ label: "Close tab", shortcut: "Ctrl+W", disabled: !tab, action: () => tab && workspace.closeTab(tab.id) },
 				!IS_MAC && SEPARATOR,
-				!IS_MAC && { label: "Quit LowQuery", action: () => exit(0) },
+				!IS_MAC && { label: "Quit LowQuery", action: () => exitApp() },
 			]),
 			appMenu("query", "Query", [
 				{ label: "Run statement", shortcut: "Ctrl+Enter", disabled: !tab || !profile || tab.running, action: () => tab && workspace.run(tab, "statement") },

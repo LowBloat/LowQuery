@@ -83,9 +83,9 @@
 
 <svelte:window onkeydowncapture={onWindowKeydown} onkeyup={onWindowKeyup} />
 
-<header class="lq-titlebar" class:lq-titlebar--mac={IS_MAC} class:lq-titlebar--inactive={!frame.focused} data-tauri-drag-region>
+<header class="lq-titlebar" class:lq-titlebar--mac={IS_MAC} class:lq-titlebar--inactive={!frame.focused}>
 	{#if !IS_MAC}
-		<img src="/favicon.svg" alt="" class="lq-titlebar__logo" draggable="false" data-tauri-drag-region />
+		<img src="/favicon.svg" alt="" class="lq-titlebar__logo" draggable="false" />
 		<div class="lq-titlebar__menus" role="menubar" aria-label="Application menu">
 			{#each menus as menu, index (menu.id)}
 				<DropdownMenu open={openIndex === index} onOpenChange={(open) => setOpen(index, open)} align="start" sideOffset={2}>
@@ -125,7 +125,7 @@
 		{#if detail}<span class="lq-titlebar__detail">— {detail}</span>{/if}
 	</div>
 
-	<div class="lq-titlebar__drag" data-tauri-drag-region></div>
+	<div class="lq-titlebar__drag"></div>
 
 	{#if !IS_MAC}
 		<div class="lq-titlebar__buttons">
@@ -148,7 +148,10 @@
 </header>
 
 <style>
+	/* The bar drags the window (Wails reads this property); menus and
+	   buttons opt out. */
 	.lq-titlebar {
+		--wails-draggable: drag;
 		position: relative;
 		display: flex;
 		align-items: stretch;
@@ -171,6 +174,7 @@
 		margin: 0 10px 0 12px;
 	}
 	.lq-titlebar__menus {
+		--wails-draggable: no-drag;
 		display: flex;
 		align-items: stretch;
 	}
@@ -221,6 +225,7 @@
 		flex: 1;
 	}
 	.lq-titlebar__buttons {
+		--wails-draggable: no-drag;
 		display: flex;
 	}
 	.lq-titlebar__button {

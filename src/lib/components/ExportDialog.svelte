@@ -2,8 +2,7 @@
 	import { untrack } from "svelte";
 	import { Dialog, Button, SegmentedControl, Progress } from "@codeatlasdev/ui";
 	import { FolderOpen, TriangleAlert } from "@lucide/svelte";
-	import { open, save } from "@tauri-apps/plugin-dialog";
-	import { revealItemInDir } from "@tauri-apps/plugin-opener";
+	import { openDialog as open, revealItemInDir, saveDialog as save } from "../host";
 	import { transfer } from "../state/transfer.svelte";
 	import { kindName } from "../state/actions.svelte";
 	import type { ExportContent, ExportFormat } from "../api";

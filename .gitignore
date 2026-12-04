@@ -27,6 +27,7 @@ bun-debug.log*
 # --- Vite ---
 /dist
 /build
+/bin
 vite.config.js.timestamp-*
 vite.config.ts.timestamp-*
 .vite/
