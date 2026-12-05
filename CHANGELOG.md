@@ -4,6 +4,8 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-04
+
 ### Changed
 - **LowQuery now runs on Go and Wails instead of Rust and Tauri.** It has the same window, connections, drivers, export and import, AI agents (MCP) and connection importers. Every driver passes the same tests against real servers in CI: PostgreSQL 13 and 17, Oracle 21c and 23ai, MySQL 8.4, MariaDB 11.4, SQL Server 2022, Redis 7.4, Valkey 8, and Cassandra 4.1 and 5.0.
   - **Installed copies update as usual.**
@@ -207,7 +209,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.5.7...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/LowBloat/LowQuery/compare/v0.5.7...v0.6.0
 [0.5.7]: https://github.com/LowBloat/LowQuery/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/LowBloat/LowQuery/compare/v0.5.5...v0.5.6
 [0.5.5]: https://github.com/LowBloat/LowQuery/compare/v0.5.4...v0.5.5
