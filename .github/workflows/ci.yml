@@ -138,9 +138,13 @@ jobs:
           go-version-file: go.mod
       - run: bun install --frozen-lockfile
       - run: bun run build
+      # In two stages, as the release runs it to sign lowquery.exe in between.
+      - name: Build lowquery.exe
+        shell: bash
+        run: bash packaging/windows/build.sh exe
       - name: Build the setup and the portable zip
         shell: bash
-        run: bash packaging/windows/build.sh
+        run: bash packaging/windows/build.sh package
       - name: Download the Tauri setup
         shell: bash
         env:

@@ -64,9 +64,83 @@ jobs:
           go-version-file: go.mod
       - run: bun install --frozen-lockfile
       - run: bun run build
+      - name: Build lowquery.exe
+        shell: bash
+        run: bash packaging/windows/build.sh exe
+      # Authenticode signing through SignPath Foundation, on once the repository
+      # has the SIGNPATH_ORGANIZATION_ID variable and the SIGNPATH_API_TOKEN
+      # secret (artifact configurations in packaging/windows/signpath). Each
+      # request waits for a maintainer to approve it in SignPath. SignPath does
+      # not sign inside NSIS installers, so lowquery.exe is signed first, the
+      # setup and the zip are built from it, and then the setup is signed.
+      - name: Upload lowquery.exe for signing
+        id: unsigned-exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-lowquery-exe
+          path: build/windows/lowquery.exe
+          if-no-files-found: error
+      - name: Sign lowquery.exe (approve in SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'LowQuery' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: lowquery-exe
+          github-artifact-id: ${{ steps.unsigned-exe.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: build/signed-exe
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+      - name: Use the signed lowquery.exe
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $sig = Get-AuthenticodeSignature build/signed-exe/lowquery.exe
+          if ($sig.Status -ne 'Valid') { throw "lowquery.exe: $($sig.Status) $($sig.StatusMessage)" }
+          $sig.SignerCertificate.Subject
+          Copy-Item build/signed-exe/lowquery.exe build/windows/lowquery.exe -Force
       - name: Build the setup and the portable zip
         shell: bash
-        run: bash packaging/windows/build.sh
+        run: bash packaging/windows/build.sh package
+      - name: Upload the setup for signing
+        id: unsigned-setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: unsigned-setup
+          path: build/release/LowQuery-${{ env.VERSION }}-windows-x64-setup.exe
+          if-no-files-found: error
+      - name: Sign the setup (approve in SignPath)
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        uses: signpath/github-action-submit-signing-request@a2c5b60d9c75f073142b653c354b632eedce097b # v3.2
+        with:
+          api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
+          project-slug: ${{ vars.SIGNPATH_PROJECT_SLUG || 'LowQuery' }}
+          signing-policy-slug: ${{ vars.SIGNPATH_SIGNING_POLICY_SLUG || 'release-signing' }}
+          artifact-configuration-slug: setup-exe
+          github-artifact-id: ${{ steps.unsigned-setup.outputs.artifact-id }}
+          wait-for-completion-timeout-in-seconds: 10800
+          output-artifact-directory: build/signed-setup
+          parameters: |
+            version: ${{ toJSON(env.VERSION) }}
+      - name: Use the signed setup
+        if: vars.SIGNPATH_ORGANIZATION_ID != ''
+        shell: pwsh
+        run: |
+          $name = "LowQuery-$env:VERSION-windows-x64-setup.exe"
+          $sig = Get-AuthenticodeSignature "build/signed-setup/$name"
+          if ($sig.Status -ne 'Valid') { throw "${name}: $($sig.Status) $($sig.StatusMessage)" }
+          Copy-Item "build/signed-setup/$name" "build/release/$name" -Force
+          # The zip carries the same signed lowquery.exe as the setup.
+          Remove-Item -Recurse -Force build/zipcheck -ErrorAction SilentlyContinue
+          Expand-Archive "build/release/LowQuery-$env:VERSION-windows-x64-portable.zip" build/zipcheck
+          $inner = Get-AuthenticodeSignature build/zipcheck/LowQuery.exe
+          if ($inner.Status -ne 'Valid') { throw "LowQuery.exe in the zip: $($inner.Status)" }
       - name: Sign the setup for the updater
         shell: bash
         env:
@@ -175,6 +249,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.verify.outputs.version }}
+          SIGNPATH_ORGANIZATION_ID: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
         run: |
           set -euo pipefail
           # A maintainer usually writes the notes in a draft before the build
@@ -182,6 +257,17 @@ jobs:
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
               --generate-notes --draft --title "LowQuery $VERSION"
+          fi
+          # SignPath Foundation asks for the code signing policy on every
+          # release page.
+          if [ -n "$SIGNPATH_ORGANIZATION_ID" ]; then
+            body="$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json body -q .body)"
+            if ! grep -qi 'code signing policy' <<<"$body"; then
+              printf '%s\n\n%s\n' "$body" \
+                "Windows files are signed through SignPath Foundation: see the [code signing policy](https://github.com/$GITHUB_REPOSITORY#code-signing-policy)." \
+                > notes.md
+              gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes-file notes.md
+            fi
           fi
       - name: Write the updater manifest (latest.json)
         shell: bash

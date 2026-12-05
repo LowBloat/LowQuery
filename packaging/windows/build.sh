@@ -3,29 +3,52 @@
 #   build/release/LowQuery-<v>-windows-x64-setup.exe     NSIS setup (updater file)
 #   build/release/LowQuery-<v>-windows-x64-portable.zip  LowQuery.exe, README, LICENSE
 # Needs dist/ (bun run build), Go and makensis (MAKENSIS overrides the path).
+#
+# The release signs in between, so the build runs in stages:
+#   build.sh exe      build/windows/lowquery.exe
+#   build.sh package  the setup and the zip from build/windows/lowquery.exe
+#   build.sh          both
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 source packaging/common.sh
 
+stage="${1:-all}"
+case "$stage" in
+exe | package | all) ;;
+*)
+	echo "usage: build.sh [exe|package]" >&2
+	exit 2
+	;;
+esac
 version="$(app_version)"
-require_dist
 work=build/windows
-rm -rf "$work"
-mkdir -p "$work" "$RELEASE_DIR"
+mkdir -p "$RELEASE_DIR"
 
-# Icon, version information and manifest (DPI awareness, Common Controls 6),
-# compiled into a .syso that go build links into package main. Wails' own
-# build generates it the same way and deletes it afterwards.
-render packaging/windows/info.json "$version" "$work/info.json"
-render packaging/windows/lowquery.exe.manifest "$version" "$work/lowquery.exe.manifest"
-syso="$PWD/wails_windows_amd64.syso"
-trap 'rm -f "$syso"' EXIT
-wails3 generate syso -arch amd64 -icon packaging/icons/icon.ico \
-	-manifest "$work/lowquery.exe.manifest" -info "$work/info.json" -out "$syso"
+if [ "$stage" != package ]; then
+	require_dist
+	rm -rf "$work"
+	mkdir -p "$work"
 
-GOOS=windows GOARCH=amd64 go build -tags production -trimpath \
-	-ldflags "-s -w -H windowsgui" -o "$work/lowquery.exe" .
-rm -f "$syso"
+	# Icon, version information and manifest (DPI awareness, Common Controls 6),
+	# compiled into a .syso that go build links into package main. Wails' own
+	# build generates it the same way and deletes it afterwards.
+	render packaging/windows/info.json "$version" "$work/info.json"
+	render packaging/windows/lowquery.exe.manifest "$version" "$work/lowquery.exe.manifest"
+	syso="$PWD/wails_windows_amd64.syso"
+	trap 'rm -f "$syso"' EXIT
+	wails3 generate syso -arch amd64 -icon packaging/icons/icon.ico \
+		-manifest "$work/lowquery.exe.manifest" -info "$work/info.json" -out "$syso"
+
+	GOOS=windows GOARCH=amd64 go build -tags production -trimpath \
+		-ldflags "-s -w -H windowsgui" -o "$work/lowquery.exe" .
+	rm -f "$syso"
+fi
+[ "$stage" = exe ] && exit 0
+
+if [ ! -f "$work/lowquery.exe" ]; then
+	echo "$work/lowquery.exe is missing: run build.sh exe first." >&2
+	exit 1
+fi
 
 makensis="${MAKENSIS:-}"
 if [ -z "$makensis" ]; then
