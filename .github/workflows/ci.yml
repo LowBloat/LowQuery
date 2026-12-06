@@ -170,8 +170,10 @@ jobs:
       - name: Build the Microsoft Store package
         shell: bash
         run: bash packaging/windows/build-msix.sh
+      # Windows PowerShell: the Appx module (Add-AppxPackage) does not load in
+      # PowerShell 7 on the runner.
       - name: Store package installs, answers MCP through its alias, writes the real config
-        shell: pwsh
+        shell: powershell
         run: ./packaging/test/windows-msix.ps1 -Msix (Resolve-Path "build/store/LowQuery-$env:VERSION-windows-x64.msix")
 
   linux-packages:
