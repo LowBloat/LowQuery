@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"path/filepath"
@@ -97,6 +98,16 @@ func TestProtocolBasics(t *testing.T) {
 	c.sendRaw("\xff\xfe")
 	if r := c.recv(); mapOf(r["error"])["code"] != float64(-32700) {
 		t.Fatalf("not UTF-8: %v", r)
+	}
+}
+
+// What Windows PowerShell pipes starts with a byte order mark.
+func TestByteOrderMarkBeforeTheFirstMessage(t *testing.T) {
+	in := "\xef\xbb\xbf" + `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"t","version":"0"}}}` + "\n"
+	var out bytes.Buffer
+	Serve(context.Background(), t.TempDir(), "0", strings.NewReader(in), &out)
+	if !strings.Contains(out.String(), `"serverInfo"`) || strings.Contains(out.String(), "-32700") {
+		t.Fatalf("reply: %s", out.String())
 	}
 }
 

@@ -51,8 +51,11 @@ $start.UseShellExecute = $false
 $start.RedirectStandardInput = $true
 $start.RedirectStandardOutput = $true
 $process = [Diagnostics.Process]::Start($start)
-foreach ($line in $requests) { $process.StandardInput.WriteLine($line) }
-$process.StandardInput.Close()
+# UTF-8 without a byte order mark, as AI clients send it (Windows PowerShell's
+# StandardInput writer would start with one).
+$bytes = [Text.UTF8Encoding]::new($false).GetBytes(($requests -join "`n") + "`n")
+$process.StandardInput.BaseStream.Write($bytes, 0, $bytes.Length)
+$process.StandardInput.BaseStream.Close()
 $reading = $process.StandardOutput.ReadToEndAsync()
 if (-not $process.WaitForExit(60000)) {
 	$process.Kill()

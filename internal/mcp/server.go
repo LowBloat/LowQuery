@@ -287,12 +287,15 @@ read:
 			if !ok {
 				break read
 			}
+			// Windows PowerShell starts what it pipes with a UTF-8 byte order
+			// mark.
+			text := strings.TrimSpace(strings.TrimPrefix(string(line), "\xef\xbb\xbf"))
 			switch {
 			case !utf8.Valid(line):
 				s.out.send(errorResponse(nil, -32700, "Parse error: the message is not UTF-8."))
-			case strings.TrimSpace(string(line)) == "":
+			case text == "":
 			default:
-				s.handle(ctx, strings.TrimSpace(string(line)))
+				s.handle(ctx, text)
 			}
 		case <-ctx.Done():
 			s.mu.Lock()
