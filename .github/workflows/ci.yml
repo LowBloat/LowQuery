@@ -167,6 +167,12 @@ jobs:
           powershell.exe -NoProfile -Command "Expand-Archive -Path 'build/release/LowQuery-${VERSION}-windows-x64-portable.zip' -DestinationPath portable"
           ls portable
           bash packaging/test/mcp-smoke.sh portable/LowQuery.exe
+      - name: Build the Microsoft Store package
+        shell: bash
+        run: bash packaging/windows/build-msix.sh
+      - name: Store package installs, answers MCP through its alias, writes the real config
+        shell: pwsh
+        run: ./packaging/test/windows-msix.ps1 -Msix (Resolve-Path "build/store/LowQuery-$env:VERSION-windows-x64.msix")
 
   linux-packages:
     name: Linux packages (upgrade from Tauri)

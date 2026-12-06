@@ -7,15 +7,18 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/LowBloat/LowQuery/internal/msix"
 )
 
 // Policy says whether this copy can update itself, as the Tauri builds
 // decided it. Installs from the Windows setup, macOS app bundles in a writable
 // folder, writable AppImages and .deb/.rpm installs download the signed
 // update, install it and restart; others (the Arch package, portable copies)
-// are only told a new version exists.
+// are only told a new version exists. The Microsoft Store updates its own
+// copies (channel store).
 type Policy struct {
-	// installer, appimage, deb, rpm, package or portable.
+	// installer, appimage, deb, rpm, package, portable or store.
 	Channel    string `json:"channel"`
 	CanInstall bool   `json:"canInstall"`
 	// Target is the manifest key when the default one does not apply.
@@ -41,6 +44,8 @@ type Env struct {
 	// Owns reports whether the package manager behind program (dpkg-query
 	// -S, rpm -qf) installed path.
 	Owns func(program, flag, path string) bool
+	// Package is the MSIX package family this process runs from, or "".
+	Package func() string
 }
 
 // CurrentEnv is the Env of this process.
@@ -59,6 +64,7 @@ func CurrentEnv() Env {
 		Writable:         dirWritable,
 		InstallLocations: registeredInstallLocations,
 		Owns:             ownedBy,
+		Package:          msix.FamilyName,
 	}
 }
 
@@ -87,6 +93,9 @@ func Detect(env Env) Policy {
 // Tauri NSIS layout (%LOCALAPPDATA%\LowQuery by default), which the Go setup
 // keeps.
 func detectWindows(env Env) Policy {
+	if env.Package != nil && env.Package() != "" {
+		return Policy{Channel: "store", Path: env.Exe}
+	}
 	dir := filepath.Dir(env.Exe)
 	portable := Policy{Channel: "portable", Path: env.Exe}
 	if !fileExists(filepath.Join(dir, "uninstall.exe")) || env.InstallLocations == nil {

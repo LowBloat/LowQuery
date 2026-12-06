@@ -72,7 +72,8 @@
 
 	async function checkForUpdates() {
 		await updates.check(true);
-		if (updates.error) toast.error(`Could not check for updates: ${updates.error}`);
+		if (updates.fromStore) toast.info("LowQuery came from the Microsoft Store, which keeps it up to date.");
+		else if (updates.error) toast.error(`Could not check for updates: ${updates.error}`);
 		else if (!updates.available) toast.success("LowQuery is up to date.");
 	}
 

@@ -52,6 +52,26 @@ func TestDetectWindows(t *testing.T) {
 	}
 }
 
+// The Store build: whatever folder it runs from, the Store updates it.
+func TestDetectWindowsStore(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "LowBloat.LowQuery_0.6.0.0_x64__abc")
+	exe := filepath.Join(dir, "lowquery.exe")
+	touch(t, exe)
+	touch(t, filepath.Join(dir, "uninstall.exe"))
+	env := Env{
+		GOOS: "windows", GOARCH: "amd64", Exe: exe,
+		InstallLocations: func() []string { return []string{dir} },
+		Package:          func() string { return "LowBloat.LowQuery_abc" },
+	}
+	if p := Detect(env); p.Channel != "store" || p.CanInstall || p.Target != nil {
+		t.Fatalf("store: %+v", p)
+	}
+	env.Package = func() string { return "" }
+	if p := Detect(env); p.Channel != "installer" {
+		t.Fatalf("unpackaged: %+v", p)
+	}
+}
+
 func TestDetectMac(t *testing.T) {
 	apps := t.TempDir()
 	exe := filepath.Join(apps, "LowQuery.app", "Contents", "MacOS", "LowQuery")

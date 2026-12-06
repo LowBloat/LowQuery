@@ -1,7 +1,7 @@
 import { getVersion, invoke, isDesktop, listen, openUrl } from "../host";
 
 export interface UpdatePolicy {
-	/** installer, appimage, deb, rpm, package or portable. */
+	/** installer, appimage, deb, rpm, package, portable or store. */
 	channel: string;
 	canInstall: boolean;
 	target: string | null;
@@ -79,6 +79,11 @@ class Updates {
 		return this.ready ? `Restart to update to ${this.available.version}` : `Update to ${this.available.version}`;
 	}
 
+	/** Installed from the Microsoft Store, which updates it: no checks here. */
+	get fromStore(): boolean {
+		return this.policy?.channel === "store";
+	}
+
 	get manualHint(): string | null {
 		if (!this.policy || this.policy.canInstall) return null;
 		return MANUAL_HINT[this.policy.channel] ?? MANUAL_HINT.portable;
@@ -116,6 +121,10 @@ class Updates {
 		if (interactive) this.error = null;
 		try {
 			this.policy ??= await invoke<UpdatePolicy>("update_policy");
+			if (this.fromStore) {
+				this.available = null;
+				return;
+			}
 			const update = await invoke<AvailableUpdate | null>("update_check");
 			if (!update) {
 				this.found = null;

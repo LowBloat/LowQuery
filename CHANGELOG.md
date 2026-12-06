@@ -4,6 +4,12 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- **Microsoft Store package.** LowQuery is packaged for the Microsoft Store, which signs it: a signed Windows install without a code signing certificate.
+  - The Store copy is updated by the Store.
+  - It keeps connections, passwords and open tabs in the same places as the setup install.
+  - AI clients start it through the `lowquery` command, which stays the same across versions.
+
 ## [0.6.0] - 2026-12-04
 
 ### Changed

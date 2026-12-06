@@ -106,6 +106,17 @@ jobs:
       - name: Build the setup and the portable zip
         shell: bash
         run: bash packaging/windows/build.sh package
+      # The Microsoft Store package, from the same lowquery.exe. It is not a
+      # release file: it installs only once the Store signs it, so a
+      # maintainer uploads it to Partner Center from this run's artifacts.
+      - name: Build the Microsoft Store package
+        shell: bash
+        run: bash packaging/windows/build-msix.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: microsoft-store-msix
+          path: build/store/LowQuery-${{ env.VERSION }}-windows-x64.msix
+          if-no-files-found: error
       - name: Upload the setup for signing
         id: unsigned-setup
         if: vars.SIGNPATH_ORGANIZATION_ID != ''
@@ -240,9 +251,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ env.RELEASE_TAG }}
+      # Only the release files (lowquery-windows, -linux, -macos): the run
+      # also holds the unsigned files sent to SignPath and the Store package.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           path: release-assets
+          pattern: lowquery-*
           merge-multiple: true
       - name: Create the draft release if it does not exist
         shell: bash

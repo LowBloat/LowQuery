@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
+	"github.com/LowBloat/LowQuery/internal/msix"
 	"github.com/LowBloat/LowQuery/internal/ojson"
 )
 
@@ -98,10 +99,17 @@ func userLocalData() string {
 }
 
 // serverCommand is the executable to start. An AppImage runs from a
-// temporary mount, so its own path ($APPIMAGE) is the stable one.
+// temporary mount, so its own path ($APPIMAGE) is the stable one; the
+// Microsoft Store build's folder changes with every version, so it is started
+// through its execution alias.
 func serverCommand() (string, error) {
 	if appimage := os.Getenv("APPIMAGE"); appimage != "" {
 		return appimage, nil
+	}
+	if msix.FamilyName() != "" {
+		if alias := msix.AliasPath(); alias != "" {
+			return alias, nil
+		}
 	}
 	exe, err := os.Executable()
 	if err != nil {
