@@ -4,11 +4,16 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-06
+
 ### Added
 - **Microsoft Store package.** LowQuery is packaged for the Microsoft Store, which signs it: a signed Windows install without a code signing certificate.
   - The Store copy is updated by the Store.
   - It keeps connections, passwords and open tabs in the same places as the setup install.
   - AI clients start it through the `lowquery` command, which stays the same across versions.
+
+### Fixed
+- **AI agents (MCP) started from Windows PowerShell.** PowerShell starts what it sends with a byte order mark, and LowQuery answered the first message with a parse error. It now ignores the mark.
 
 ## [0.6.0] - 2026-12-04
 
@@ -215,7 +220,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/LowBloat/LowQuery/compare/v0.5.7...v0.6.0
 [0.5.7]: https://github.com/LowBloat/LowQuery/compare/v0.5.6...v0.5.7
 [0.5.6]: https://github.com/LowBloat/LowQuery/compare/v0.5.5...v0.5.6
