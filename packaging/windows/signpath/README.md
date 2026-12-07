@@ -2,6 +2,8 @@
 
 The release workflow signs `lowquery.exe` and the setup with Authenticode through [SignPath Foundation](https://signpath.org), which signs open-source projects for free. Until the repository has the settings below, releases build unsigned as before.
 
+SignPath Foundation turned down LowQuery's first application in December 2026, so signing is off and the README has no code signing policy. If it is accepted later, add back to the README a "Code signing policy" section (heading id `code-signing-policy`, which the release notes link to) naming SignPath.io and SignPath Foundation, the committers, reviewers and approvers, and how outside changes are reviewed.
+
 ## In SignPath
 
 1. Add the predefined trusted build system **GitHub.com** to the organization and link it to the project.

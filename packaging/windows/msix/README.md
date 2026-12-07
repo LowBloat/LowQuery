@@ -25,4 +25,4 @@ CI installs the package with a throwaway certificate and checks the alias and th
 
    > LowQuery is a desktop SQL client (Win32, Go + WebView2), so it needs runFullTrust. It needs unvirtualizedResources because it shares its configuration with the non-Store install: saved connections in %APPDATA%\LowBloat\LowQuery, drafts in its WebView2 profile, and passwords in Windows Credential Manager. Its "Connect" button also adds an MCP server entry to the user's AI clients' configuration files (Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI). That only happens when the user asks for it, and the file has to be the real one for those clients to see the entry.
 
-4. On the first submission, fill in the Store listing: description, screenshots, category (Developer tools), privacy policy URL `https://github.com/LowBloat/LowQuery#code-signing-policy`, and age rating. Leave pricing at Free.
+4. On the first submission, fill in the Store listing: description, screenshots, category (Developer tools), privacy policy URL `https://lowbloat.app/en/privacy/#lowquery`, and age rating. Leave pricing at Free.

@@ -91,18 +91,11 @@ gh attestation verify LowQuery-<version>-linux-x64.AppImage --repo LowBloat/LowQ
 - **Windows:** SmartScreen shows "Windows protected your PC". Choose **More info → Run anyway**.
 - **macOS:** Gatekeeper may say the app "is damaged" or "cannot be opened". Right-click LowQuery in Applications and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/LowQuery.app` once.
 
-### Code signing policy
+### Privacy
 
-Free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org).
+LowQuery sends no telemetry and has no account. It connects only to the databases you add, and on its own it makes just one kind of request: it downloads `latest.json` from this repository's GitHub Releases to look for a new version. That request carries no data about you or your databases beyond what any HTTPS request to GitHub does. The Microsoft Store copy does not make it, since the Store updates it. The Windows setup downloads Microsoft's WebView2 runtime only if the system does not have it. Passwords stay in the system keychain, and AI agents reach your databases only through the `lowquery mcp` server you set up for them.
 
-The Windows executable and setup are built from this repository by the [release workflow](.github/workflows/release.yml) on GitHub-hosted runners and signed only after a maintainer approves each release in SignPath.
-
-- Committers and reviewers: [Fábio Henrique Araújo](https://github.com/FabioHAraujo)
-- Approvers: [Fábio Henrique Araújo](https://github.com/FabioHAraujo)
-
-Changes from people outside the team come in as pull requests and are reviewed before they are merged.
-
-**Privacy.** LowQuery sends no telemetry and has no account. It connects only to the databases you add, and on its own it makes just one kind of request: it downloads `latest.json` from this repository's GitHub Releases to look for a new version. That request carries no data about you or your databases beyond what any HTTPS request to GitHub does. The Windows setup downloads Microsoft's WebView2 runtime only if the system does not have it. Passwords stay in the system keychain, and AI agents reach your databases only through the `lowquery mcp` server you set up for them.
+The [LowBloat privacy notice](https://lowbloat.app/en/privacy/#lowquery) covers LowQuery and the other LowBloat products.
 
 ### Run your first query
 
