@@ -4,8 +4,10 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-16
+
 ### Changed
-- **Microsoft Store package: Windows now keeps its own copy of the settings.** Microsoft turned down the package permission that let the Store copy write to the same folders as the setup install.
+- **Microsoft Store package: Windows may keep the Store copy's settings apart.** Microsoft turned down the package permission that let the Store copy write to the same folders as the setup install.
   - On first launch, the Store copy still finds the connections a setup install saved, and both share the passwords in Windows Credential Manager. Windows may keep files the Store copy creates in the package's own folder, so the two installs can end up with separate connection lists.
   - In AI agents, Claude Desktop and VS Code are set up by copying the snippet into their configuration file. Cursor, Windsurf and Gemini CLI still get **Add to**.
 
@@ -225,7 +227,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...HEAD
+[0.6.2]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/LowBloat/LowQuery/compare/v0.5.7...v0.6.0
 [0.5.7]: https://github.com/LowBloat/LowQuery/compare/v0.5.6...v0.5.7
