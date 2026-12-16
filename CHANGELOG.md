@@ -4,6 +4,11 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+- **Microsoft Store package: Windows now keeps its own copy of the settings.** Microsoft turned down the package permission that let the Store copy write to the same folders as the setup install.
+  - On first launch, the Store copy still finds the connections a setup install saved, and both share the passwords in Windows Credential Manager. Once the Store copy saves a connection, the two installs keep separate lists.
+  - In AI agents, Claude Desktop and VS Code are set up by copying the snippet into their configuration file. Cursor, Windsurf and Gemini CLI still get **Add to**.
+
 ## [0.6.1] - 2026-12-06
 
 ### Added

@@ -131,6 +131,9 @@ export interface AiClient {
 	name: string;
 	/** JSON file LowQuery can update; null when configured by hand. */
 	configPath: string | null;
+	/** Microsoft Store copy: configPath is under AppData, which it can't
+	 *  write where the client reads, so the snippet goes in by hand. */
+	byHand: boolean;
 	installed: boolean;
 	configured: boolean;
 	snippet: string;

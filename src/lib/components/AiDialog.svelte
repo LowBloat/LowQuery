@@ -99,7 +99,7 @@
 									<span class="lq-ai__client-name">{c.name}</span>
 									<Chip size="sm" label={st.label} variant={st.variant} />
 									<span class="ca-toolbar-spacer"></span>
-									{#if c.configPath}
+									{#if c.configPath && !c.byHand}
 										<Button
 											size="sm"
 											variant={c.configured ? "ghost" : c.installed ? "filled" : "outlined"}
@@ -110,10 +110,10 @@
 										</Button>
 									{/if}
 									<Button size="sm" variant="ghost" onclick={() => (expanded = expanded === c.id ? null : c.id)}>
-										{expanded === c.id ? "Hide" : c.configPath ? "Show config" : "How to"}
+										{expanded === c.id ? "Hide" : c.configPath && !c.byHand ? "Show config" : "How to"}
 									</Button>
 								</div>
-								{#if expanded === c.id || (!c.configPath && c.installed)}
+								{#if expanded === c.id || ((!c.configPath || c.byHand) && c.installed)}
 									<div class="lq-ai__snippet">
 										<p>
 											{#if c.snippetKind === "shell"}
@@ -124,6 +124,9 @@
 												Add to <code>{c.configPath}</code>:
 											{/if}
 										</p>
+										{#if c.byHand}
+											<p>The Microsoft Store version of LowQuery can't edit files in AppData, so paste this yourself, then restart {c.name}.</p>
+										{/if}
 										<pre>{c.snippet}</pre>
 										<CopyButton value={c.snippet} label="Copy" size="sm" variant="outlined" toast="Copied" />
 									</div>

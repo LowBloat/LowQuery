@@ -3,19 +3,21 @@
   MSIX package for the Microsoft Store. The identity is the one Partner Center
   reserved for LowQuery; the Store signs the package with it.
 
-  The app writes to the real %APPDATA%, %LOCALAPPDATA% and HKCU, as the setup
-  install does (unvirtualizedResources): connections, drafts and the WebView2
-  profile stay where every LowQuery install keeps them, and "Connect" in AI
-  setup edits the AI clients' real configuration files.
+  Windows virtualizes the package's writes to %APPDATA%, %LOCALAPPDATA% and
+  HKCU: they go to the package's own folder under %LOCALAPPDATA%\Packages,
+  while files already in the real folders stay readable. So the Store copy
+  starts with the connections of an existing setup install and then keeps its
+  own. AI clients whose configuration is under AppData (Claude Desktop,
+  VS Code) are set up by hand; see internal/aisetup. Microsoft Store
+  certification denied unvirtualizedResources in December 2026.
 -->
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
-  xmlns:desktop6="http://schemas.microsoft.com/appx/manifest/desktop/windows10/6"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap uap3 desktop desktop6 rescap">
+  IgnorableNamespaces="uap uap3 desktop rescap">
 
   <Identity
     Name="LowBloat.LowQuery"
@@ -27,12 +29,10 @@
     <DisplayName>LowQuery</DisplayName>
     <PublisherDisplayName>LowBloat</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
-    <desktop6:FileSystemWriteVirtualization>disabled</desktop6:FileSystemWriteVirtualization>
-    <desktop6:RegistryWriteVirtualization>disabled</desktop6:RegistryWriteVirtualization>
   </Properties>
 
   <Dependencies>
-    <!-- Windows 10 2004: the oldest that honours the virtualization settings. -->
+    <!-- Windows 10 2004: AppData writes are copy-on-write since 1903. -->
     <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
   </Dependencies>
 
@@ -68,6 +68,5 @@
 
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-    <rescap:Capability Name="unvirtualizedResources" />
   </Capabilities>
 </Package>

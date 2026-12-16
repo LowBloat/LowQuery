@@ -33,6 +33,10 @@ type AiClient struct {
 	Name string `json:"name"`
 	// Configuration file LowQuery can update, when the client has one.
 	ConfigPath *string `json:"configPath"`
+	// The file is under AppData and this is the Microsoft Store copy, whose
+	// writes there Windows keeps in the package's own folder, out of the
+	// client's sight: the snippet goes in by hand.
+	ByHand bool `json:"byHand"`
 	// The client seems installed (its configuration folder exists).
 	Installed bool `json:"installed"`
 	// The configuration already starts this LowQuery.
@@ -62,11 +66,14 @@ type jsonClient struct {
 	paths []string
 }
 
-// dirs are the user folders clients keep their files in; tests replace
-// them.
+// dirs are the user folders clients keep their files in, and whether this is
+// the Microsoft Store copy; tests replace them.
 var dirs = struct {
 	home, config, localData func() string
-}{userHome, userConfig, userLocalData}
+	packaged                func() bool
+}{userHome, userConfig, userLocalData, isPackaged}
+
+func isPackaged() bool { return msix.FamilyName() != "" }
 
 func userHome() string {
 	h, _ := os.UserHomeDir()
@@ -149,6 +156,28 @@ func jsonClients() []jsonClient {
 		{"windsurf", "Windsurf", mcpServers, []string{join(home, ".codeium", "windsurf", "mcp_config.json")}},
 		{"gemini", "Gemini CLI", mcpServers, []string{join(home, ".gemini", "settings.json")}},
 	}
+}
+
+// byHand reports whether the Microsoft Store copy must leave path to the user:
+// Windows virtualizes a package's writes to %APPDATA% and %LOCALAPPDATA%, so a
+// file LowQuery wrote there would not be the one the client reads.
+func byHand(path string) bool {
+	if !dirs.packaged() {
+		return false
+	}
+	for _, root := range []string{dirs.config(), dirs.localData()} {
+		if root != "" && within(root, path) {
+			return true
+		}
+	}
+	return false
+}
+
+// within reports whether path is inside the folder root.
+func within(root, path string) bool {
+	rel, err := filepath.Rel(root, path)
+	return err == nil && rel != "." && rel != ".." &&
+		!strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 func exists(path string) bool {
@@ -257,6 +286,7 @@ func Setup() (*AiSetup, error) {
 		}
 		if path != "" {
 			client.ConfigPath = &path
+			client.ByHand = byHand(path)
 			client.Installed = parentExists(path)
 			client.Configured = isConfigured(path, c.style, command)
 		}
@@ -302,6 +332,10 @@ func ConnectClient(id string) (string, error) {
 	path := pickPath(client.paths)
 	if path == "" {
 		return "", apperr.New(apperr.Invalid, "Could not find the client configuration folder.")
+	}
+	if byHand(path) {
+		return "", apperr.New(apperr.Invalid,
+			"The Microsoft Store version of LowQuery can't edit this file. Add the snippet by hand.")
 	}
 	if err := writeEntry(path, client.style, command); err != nil {
 		return "", err

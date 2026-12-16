@@ -118,9 +118,62 @@ func fakeDirs(t *testing.T) (home, config, local string) {
 	dirs.home = func() string { return home }
 	dirs.config = func() string { return config }
 	dirs.localData = func() string { return local }
+	dirs.packaged = func() bool { return false }
 	t.Cleanup(func() { dirs = saved })
 	t.Setenv("APPIMAGE", "")
 	return
+}
+
+// The Microsoft Store copy can't write under AppData where the client reads
+// it, so those clients are set up by hand; files in the home folder are
+// written as usual.
+func TestStoreCopyLeavesAppDataClientsByHand(t *testing.T) {
+	home, config, local := fakeDirs(t)
+	dirs.packaged = func() bool { return true }
+	for _, dir := range []string{
+		filepath.Join(home, ".cursor"),
+		filepath.Join(config, "Code", "User"),
+		filepath.Join(local, "Packages", "Claude_pzs8sxrjxfjjc", "LocalCache", "Roaming", "Claude"),
+	} {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	s, err := Setup()
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"claude-desktop": true, "vscode": true, "cursor": false, "windsurf": false, "gemini": false}
+	for _, c := range s.Clients {
+		if byHand, ok := want[c.ID]; ok && (c.ByHand != byHand || c.ConfigPath == nil) {
+			t.Fatalf("%s: %+v", c.ID, c)
+		}
+	}
+	if _, err := ConnectClient("vscode"); err == nil || !strings.Contains(err.Error(), "by hand") {
+		t.Fatal(err)
+	}
+	if path, err := ConnectClient("cursor"); err != nil || path != filepath.Join(home, ".cursor", "mcp.json") {
+		t.Fatal(path, err)
+	}
+
+	dirs.packaged = func() bool { return false }
+	if _, err := ConnectClient("vscode"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestWithin(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "AppData")
+	for path, want := range map[string]bool{
+		filepath.Join(root, "Claude", "x.json"): true,
+		root:                                    false,
+		filepath.Join(root+"2", "x.json"):       false,
+		filepath.Dir(root):                      false,
+	} {
+		if got := within(root, path); got != want {
+			t.Errorf("within(%q, %q) = %v", root, path, got)
+		}
+	}
 }
 
 func TestSetupListsClients(t *testing.T) {

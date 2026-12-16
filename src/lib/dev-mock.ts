@@ -426,13 +426,13 @@ const AI_SETUP = {
 	command: MCP_EXE,
 	args: ["mcp"],
 	clients: [
-		{ id: "claude-desktop", name: "Claude Desktop", configPath: String.raw`C:\Users\dev\AppData\Roaming\Claude\claude_desktop_config.json`, installed: true, configured: false, snippet: mcpJson("mcpServers"), snippetKind: "json" },
-		{ id: "claude-code", name: "Claude Code", configPath: null, installed: true, configured: false, snippet: `claude mcp add --scope user lowquery -- ${MCP_EXE} mcp`, snippetKind: "shell" },
-		{ id: "cursor", name: "Cursor", configPath: String.raw`C:\Users\dev\.cursor\mcp.json`, installed: true, configured: true, snippet: mcpJson("mcpServers"), snippetKind: "json" },
-		{ id: "vscode", name: "VS Code", configPath: String.raw`C:\Users\dev\AppData\Roaming\Code\User\mcp.json`, installed: false, configured: false, snippet: mcpJson("servers", { type: "stdio" }), snippetKind: "json" },
-		{ id: "windsurf", name: "Windsurf", configPath: String.raw`C:\Users\dev\.codeium\windsurf\mcp_config.json`, installed: false, configured: false, snippet: mcpJson("mcpServers"), snippetKind: "json" },
-		{ id: "gemini", name: "Gemini CLI", configPath: String.raw`C:\Users\dev\.gemini\settings.json`, installed: false, configured: false, snippet: mcpJson("mcpServers"), snippetKind: "json" },
-		{ id: "codex", name: "Codex", configPath: null, installed: false, configured: false, snippet: `[mcp_servers.lowquery]\ncommand = "${MCP_EXE.replaceAll("\\", "\\\\")}"\nargs = ["mcp"]`, snippetKind: "toml" },
+		{ id: "claude-desktop", name: "Claude Desktop", configPath: String.raw`C:\Users\dev\AppData\Roaming\Claude\claude_desktop_config.json`, byHand: false, installed: true, configured: false, snippet: mcpJson("mcpServers"), snippetKind: "json" },
+		{ id: "claude-code", name: "Claude Code", configPath: null, byHand: false, installed: true, configured: false, snippet: `claude mcp add --scope user lowquery -- ${MCP_EXE} mcp`, snippetKind: "shell" },
+		{ id: "cursor", name: "Cursor", configPath: String.raw`C:\Users\dev\.cursor\mcp.json`, byHand: false, installed: true, configured: true, snippet: mcpJson("mcpServers"), snippetKind: "json" },
+		{ id: "vscode", name: "VS Code", configPath: String.raw`C:\Users\dev\AppData\Roaming\Code\User\mcp.json`, byHand: false, installed: false, configured: false, snippet: mcpJson("servers", { type: "stdio" }), snippetKind: "json" },
+		{ id: "windsurf", name: "Windsurf", configPath: String.raw`C:\Users\dev\.codeium\windsurf\mcp_config.json`, byHand: false, installed: false, configured: false, snippet: mcpJson("mcpServers"), snippetKind: "json" },
+		{ id: "gemini", name: "Gemini CLI", configPath: String.raw`C:\Users\dev\.gemini\settings.json`, byHand: false, installed: false, configured: false, snippet: mcpJson("mcpServers"), snippetKind: "json" },
+		{ id: "codex", name: "Codex", configPath: null, byHand: false, installed: false, configured: false, snippet: `[mcp_servers.lowquery]\ncommand = "${MCP_EXE.replaceAll("\\", "\\\\")}"\nargs = ["mcp"]`, snippetKind: "toml" },
 	],
 };
 

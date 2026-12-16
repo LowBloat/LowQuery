@@ -13,16 +13,18 @@
 **What changes for the Store copy.**
 - **Updates come from the Store.** The app detects its package and does not download releases from GitHub (update channel `store`).
 - **AI clients** start `lowquery mcp` through the execution alias `%LOCALAPPDATA%\Microsoft\WindowsApps\lowquery.exe`, which does not change between versions.
-- **Files and registry are not virtualized** (`unvirtualizedResources`). Connections, passwords, drafts and the WebView2 profile are in the same places as with the setup, and "Connect" in AI setup edits the AI clients' real configuration files.
+- **AppData and HKCU writes are virtualized.** Windows keeps the package's new files under `%LOCALAPPDATA%\Packages\LowBloat.LowQuery_<id>\LocalCache`, and the app, inside the package, sees them in their usual place. Files a setup install already left in `%APPDATA%\LowBloat\LowQuery` stay readable, so the Store copy starts with those connections. Passwords are in Windows Credential Manager, which is not virtualized, so both installs share them.
+- **AI clients configured under AppData are set up by hand.** "Add to" would write Claude Desktop's and VS Code's files into the package's folder, where they don't look, so the Store copy shows the snippet to paste instead (`ByHand` in `internal/aisetup`). Cursor, Windsurf and Gemini CLI keep their files in the home folder, which is not virtualized, and still get "Add to".
+- The package does not ask for `unvirtualizedResources`: Store certification denied it in December 2026.
 
-CI installs the package with a throwaway certificate and checks the alias and the config folder (`packaging/test/windows-msix.ps1`).
+CI installs the package with a throwaway certificate, checks the alias, that the package reads connections left in the real config folder, and where the activity log goes (`packaging/test/windows-msix.ps1`).
 
 ## Submitting a release
 
 1. Open the release workflow run for the tag and download the `microsoft-store-msix` artifact. It is a zip holding the `.msix`.
 2. In Partner Center, open LowQuery → **Start your submission** (or update the last one) → **Packages**, and upload the `.msix`.
-3. Under **Submission options → Restricted capabilities**, Partner Center asks why the package needs `runFullTrust` and `unvirtualizedResources`. Answer:
+3. Under **Submission options → Restricted capabilities**, Partner Center asks why the package needs `runFullTrust`. Answer:
 
-   > LowQuery is a desktop SQL client (Win32, Go + WebView2), so it needs runFullTrust. It needs unvirtualizedResources because it shares its configuration with the non-Store install: saved connections in %APPDATA%\LowBloat\LowQuery, drafts in its WebView2 profile, and passwords in Windows Credential Manager. Its "Connect" button also adds an MCP server entry to the user's AI clients' configuration files (Claude Desktop, Cursor, VS Code, Windsurf, Gemini CLI). That only happens when the user asks for it, and the file has to be the real one for those clients to see the entry.
+   > LowQuery is a desktop SQL client: a Win32 executable written in Go that uses WebView2 for its interface. It runs as a full-trust desktop app to open TCP connections to the user's database servers (PostgreSQL, Oracle, MySQL, SQL Server, Redis, Cassandra), read and write local SQLite files the user picks, store passwords in Windows Credential Manager, and start its own MCP server process (lowquery mcp) when an AI client the user configured launches it.
 
 4. On the first submission, fill in the Store listing: description, screenshots, category (Developer tools), privacy policy URL `https://lowbloat.app/en/privacy/#lowquery`, and age rating. Leave pricing at Free.

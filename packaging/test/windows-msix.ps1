@@ -3,8 +3,9 @@
 #     Store publisher, trusted only on this machine; the Store signs the real
 #     one);
 #   - "lowquery mcp" answers through the execution alias AI clients start;
-#   - the app writes to the real %APPDATA%, not to the package's virtualized
-#     copy, so it shares connections and drafts with the setup install.
+#   - it reads the connections a setup install left in the real %APPDATA%
+#     (Windows virtualizes the package's writes there, not its reads of files
+#     that already exist), and writes its activity log where the app finds it.
 param(
 	[Parameter(Mandatory)] [string] $Msix,
 	[string] $Publisher = 'CN=410B2CD6-64E3-4957-B02E-7559FA08B767'
@@ -29,6 +30,18 @@ Copy-Item $Msix $signed -Force
 & $signtool.FullName sign /fd SHA256 /f $pfx /p msix-test $signed
 if ($LASTEXITCODE) { throw "signtool exited with $LASTEXITCODE" }
 
+# A setup install's connections, in the real config folder, before the package
+# exists.
+$configDir = Join-Path $env:APPDATA 'LowBloat\LowQuery\config'
+New-Item -ItemType Directory -Force $configDir | Out-Null
+$database = (Join-Path $temp 'msix-test.db') -replace '\\', '\\'
+$connections = @"
+[{"id":"ci-shared","name":"Setup install connection","engine":"sqlite","database":"$database","createFile":true,"aiAccess":"read"}]
+"@
+[IO.File]::WriteAllText((Join-Path $configDir 'connections.json'), $connections, [Text.UTF8Encoding]::new($false))
+$realLog = Join-Path $configDir 'ai-activity.jsonl'
+Remove-Item $realLog -Force -ErrorAction SilentlyContinue
+
 Add-AppxPackage -Path $signed
 $package = Get-AppxPackage -Name LowBloat.LowQuery
 if (-not $package) { throw 'LowBloat.LowQuery is not installed' }
@@ -36,10 +49,6 @@ if (-not $package) { throw 'LowBloat.LowQuery is not installed' }
 
 $alias = Join-Path $env:LOCALAPPDATA 'Microsoft\WindowsApps\lowquery.exe'
 if (-not (Test-Path $alias)) { throw "No execution alias at $alias" }
-
-$configDir = Join-Path $env:APPDATA 'LowBloat\LowQuery\config'
-$log = Join-Path $configDir 'ai-activity.jsonl'
-Remove-Item $log -Force -ErrorAction SilentlyContinue
 
 $requests = @(
 	'{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"ci","version":"0"}}}'
@@ -66,11 +75,15 @@ $output
 if ($output -notmatch '"serverInfo"') { throw 'No initialize reply through the alias' }
 if ($output -notmatch '"id":2') { throw 'No tools/call reply through the alias' }
 
-# The call is logged in the real config folder, not in the package's copy.
-if (-not (Test-Path $log)) { throw "The activity log is not at $log" }
-$virtual = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalCache\Roaming\LowBloat"
-if (Test-Path $virtual) { throw "Writes went to the virtualized folder $virtual" }
-"MCP answered through $alias and logged to $log"
+# The connection saved by the setup install is visible to the package.
+if ($output -notmatch 'Setup install connection') { throw 'The package does not see the connections in the real config folder' }
+
+# A new file goes to the package's folder; the app, inside the package, reads
+# it there.
+$packageLog = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalCache\Roaming\LowBloat\LowQuery\config\ai-activity.jsonl"
+$log = @($packageLog, $realLog) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $log) { throw "No activity log at $packageLog or $realLog" }
+"MCP answered through $alias, listed the setup install's connection and logged to $log"
 
 Remove-AppxPackage -Package $package.PackageFullName
 if (Get-AppxPackage -Name LowBloat.LowQuery) { throw 'The package is still installed' }
