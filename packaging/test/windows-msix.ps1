@@ -78,8 +78,9 @@ if ($output -notmatch '"id":2') { throw 'No tools/call reply through the alias' 
 # The connection saved by the setup install is visible to the package.
 if ($output -notmatch 'Setup install connection') { throw 'The package does not see the connections in the real config folder' }
 
-# A new file goes to the package's folder; the app, inside the package, reads
-# it there.
+# The log is new: Windows may put it in the package's folder (the app, inside
+# the package, reads it there) or, as on the CI runner when the folder already
+# exists, in the real one.
 $packageLog = Join-Path $env:LOCALAPPDATA "Packages\$($package.PackageFamilyName)\LocalCache\Roaming\LowBloat\LowQuery\config\ai-activity.jsonl"
 $log = @($packageLog, $realLog) | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $log) { throw "No activity log at $packageLog or $realLog" }

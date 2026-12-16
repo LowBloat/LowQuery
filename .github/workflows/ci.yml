@@ -172,7 +172,7 @@ jobs:
         run: bash packaging/windows/build-msix.sh
       # Windows PowerShell: the Appx module (Add-AppxPackage) does not load in
       # PowerShell 7 on the runner.
-      - name: Store package installs, answers MCP through its alias, writes the real config
+      - name: Store package installs, answers MCP through its alias, reads the setup install's config
         shell: powershell
         run: ./packaging/test/windows-msix.ps1 -Msix (Resolve-Path "build/store/LowQuery-$env:VERSION-windows-x64.msix")
 
