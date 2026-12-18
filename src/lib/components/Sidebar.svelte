@@ -40,6 +40,7 @@
 		Play,
 		FileInput,
 		ArrowUpCircle,
+		FileJson,
 	} from "@lucide/svelte";
 	import { updates } from "../state/updates.svelte";
 	import { importer } from "../state/importer.svelte";
@@ -52,6 +53,7 @@
 	import { workspace } from "../state/workspace.svelte";
 	import { explorer, RELATION_KINDS, REDIS_KINDS, type SchemaNode, type ObjectNode } from "../state/explorer.svelte";
 	import { qualified, quoteIdent, redisArg } from "../sql/ident";
+	import { collectionRef } from "../sql/mongo";
 
 	interface Props {
 		oninsert?: (text: string) => void;
@@ -61,10 +63,11 @@
 	let { oninsert, onnavigate }: Props = $props();
 
 	const KIND_ORDER = [
-		"table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym", "aggregate", "index",
+		"collection", "table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym", "aggregate", "index",
 		"string", "hash", "list", "set", "zset", "stream", "json",
 	];
 	const KIND_LABEL: Record<string, string> = {
+		collection: "Collections",
 		table: "Tables",
 		view: "Views",
 		matview: "Materialized views",
@@ -86,6 +89,7 @@
 		json: "JSON",
 	};
 	const KIND_ICON = {
+		collection: FileJson,
 		table: Table2,
 		view: Eye,
 		matview: Layers,
@@ -140,6 +144,10 @@
 		const tree = explorer.tree(p.id);
 		if (p.engine === "redis") {
 			oninsert?.(redisArg(obj.name));
+			return;
+		}
+		if (p.engine === "mongodb") {
+			oninsert?.(collectionRef(schema.name, obj.name, tree?.currentSchema ?? ""));
 			return;
 		}
 		const name = schema.name === tree?.currentSchema ? quoteIdent(obj.name, p.engine) : qualified(schema.name, obj.name, p.engine);
@@ -307,7 +315,7 @@
 																			<button type="button" class="lq-tree__col-name" ondblclick={() => oninsert?.(quoteIdent(c.name, p.engine))} title="Double-click to insert into the editor">
 																				{c.name}
 																			</button>
-																			<span class="lq-tree__type">{c.typeName}{c.nullable || c.keyRole ? "" : " not null"}</span>
+																			<span class="lq-tree__type">{c.typeName}{c.nullable || c.keyRole || p.engine === "mongodb" ? "" : " not null"}</span>
 																			{#if c.keyRole && c.keyRole in KEY_ROLE}
 																				{@const role = KEY_ROLE[c.keyRole as keyof typeof KEY_ROLE]}
 																				<span class="lq-tree__role" title={role.label}>{role.short}</span>

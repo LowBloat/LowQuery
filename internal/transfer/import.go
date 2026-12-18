@@ -23,6 +23,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/model"
 	"github.com/LowBloat/LowQuery/internal/textcodec"
 )
@@ -654,9 +655,12 @@ func convert(kind model.ValueKind, v *string) *string {
 }
 
 // Import loads the file of req into its table, in one transaction (row by
-// row on Cassandra). ctx cancels it (see Jobs); report receives progress (may
+// row on Cassandra, by batches of documents on MongoDB: see mongodb.go). ctx cancels it (see Jobs); report receives progress (may
 // be nil).
 func Import(ctx context.Context, s drivers.Session, req ImportRequest, report func(Progress)) (*ImportSummary, error) {
+	if ms, ok := s.(*mongodb.Session); ok {
+		return importMongo(ctx, ms, req, report)
+	}
 	e := s.Engine()
 	data, err := readFile(req.Path, req.Options)
 	if err != nil {

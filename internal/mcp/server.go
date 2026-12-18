@@ -712,8 +712,8 @@ func (s *server) run(p model.ConnectionProfile, kind callKind, c *callCancel, op
 			return op(ctx, session)
 		})
 		engine := session.Engine()
-		// Redis and Cassandra have no transactions to roll back.
-		if healthy && readOnly && engine != model.Redis && engine != model.Cassandra {
+		// Redis, Cassandra and MongoDB have no transactions to roll back.
+		if healthy && readOnly && engine != model.Redis && engine != model.Cassandra && engine != model.MongoDB {
 			healthy = withGrace(func(ctx context.Context) error {
 				_, err := session.EndTransaction(ctx, false)
 				return err
@@ -767,8 +767,8 @@ func beginRead(ctx context.Context, session drivers.Session, kind callKind) erro
 			return execSQL(ctx, session, "SET TRANSACTION READ ONLY")
 		}
 	}
-	// SQLite is read-only by session setting; Redis and Cassandra have no
-	// read-only transaction (the guard is the protection).
+	// SQLite is read-only by session setting; Redis, Cassandra and MongoDB
+	// have no read-only transaction (the guard is the protection).
 	return nil
 }
 
@@ -784,7 +784,7 @@ func makeReadOnly(ctx context.Context, session drivers.Session) error {
 		err = execSQL(ctx, session, "SET SESSION TRANSACTION READ ONLY")
 	case model.SQLite:
 		err = execSQL(ctx, session, "PRAGMA query_only = ON")
-	case model.Redis, model.Cassandra:
+	case model.Redis, model.Cassandra, model.MongoDB:
 		return nil
 	}
 	if err != nil {

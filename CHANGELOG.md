@@ -4,6 +4,16 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- **MongoDB.** Connect to MongoDB 4.0 and later through the official Go driver: one server, a replica set (`host1:27017,host2:27017`) or a `mongodb://` / `mongodb+srv://` connection string (Atlas), with user, password in the system keychain, authentication database and TLS.
+  - **mongosh commands in the editor:** `show dbs`, `show collections`, `use shop`, `db.orders.find({...}).sort({...}).limit(n)`, `aggregate([...])`, `countDocuments`, `distinct`, `insertOne`/`insertMany`, `updateOne`/`updateMany`, `replaceOne`, `deleteOne`/`deleteMany`, `findOneAndUpdate`, `createIndex`, `explain()`, `db.runCommand({...})` and more. Arguments are JavaScript literals with `ObjectId`, `ISODate`, `NumberLong`, `NumberDecimal`, `UUID`, regular expressions and Extended JSON. A mistake is underlined where it is.
+  - **Documents as rows:** a column per field with the BSON types seen; longs and decimals keep every digit, dates are ISO 8601, nested documents and arrays are mongosh literals that can be pasted back. The row limit is applied by the server.
+  - **Edit documents in the grid** when a `find` includes `_id`: values go back with their column's type, in a transaction on replica sets.
+  - **Schema browser:** databases, collections, views and the fields of a sample of documents; find, count, generate `find`/`insertOne`/`updateOne`/`deleteOne`/`createIndex`, show the creation commands, rename, duplicate, empty and drop collections, create collections and views, drop databases.
+  - **Export and import:** a mongosh script that recreates collections, indexes, views and documents, Extended JSON that keeps every type, or CSV; import JSON documents as they are and CSV rows as typed documents.
+  - **AI agents (MCP):** read-only connections accept only commands that read (`find`, `aggregate` without `$out`/`$merge`, `countDocuments`, `distinct`...); collection search, sampled fields and `explain` plans.
+  - Highlighting and completion for collections, methods, operators and constructors.
+
 ## [0.6.2] - 2026-12-16
 
 ### Changed

@@ -25,6 +25,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/drivers/oracle"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
@@ -131,6 +132,10 @@ func search(ctx context.Context, s drivers.Session, pattern string, limit int) (
 		if found, err = cassandraSearch(ctx, s, pattern); err != nil {
 			return nil, err
 		}
+	case model.MongoDB:
+		if found, err = mongoSearch(ctx, s, pattern); err != nil {
+			return nil, err
+		}
 	case model.SQLite:
 		if found, err = sqliteSearch(ctx, s, pattern, limit); err != nil {
 			return nil, err
@@ -185,8 +190,8 @@ func search(ctx context.Context, s drivers.Session, pattern string, limit int) (
 // them). schema defaults to the session's current schema; names are exact.
 func foreignKeys(ctx context.Context, s drivers.Session, schema *string, table string) ([]foreignKey, []incomingKey, error) {
 	engine := s.Engine()
-	// Neither Redis nor CQL has foreign keys.
-	if engine == model.Redis || engine == model.Cassandra {
+	// Neither Redis, CQL nor MongoDB has foreign keys.
+	if engine == model.Redis || engine == model.Cassandra || engine == model.MongoDB {
 		return []foreignKey{}, []incomingKey{}, nil
 	}
 	if table == "" {
@@ -222,6 +227,9 @@ func explainPlan(ctx context.Context, s drivers.Session, sql string) (string, er
 	engine := s.Engine()
 	if engine == model.Redis {
 		return "", apperr.New(apperr.Invalid, "Redis has no execution plans: each command runs as it is.")
+	}
+	if engine == model.MongoDB {
+		return mongoExplain(ctx, s, sql)
 	}
 	if engine == model.Cassandra {
 		return "", apperr.New(apperr.Invalid, "CQL has no EXPLAIN: Cassandra does not report execution plans. Filter on the partition key (and clustering columns in order) so the query reads one partition.")
@@ -1581,4 +1589,59 @@ func lines(r *model.ExecResult, i int) string {
 		out[j] = cellText(row, i)
 	}
 	return strings.Join(out, "\n")
+}
+
+// ---------------------------------------------------------------------------
+// MongoDB
+
+// mongoSystem are the databases of the server itself, left out of
+// searches.
+var mongoSystem = []string{"admin", "config", "local"}
+
+// mongoSearch finds collections and views by name in every database.
+// Documents have no fixed fields, so columns are not searched.
+func mongoSearch(ctx context.Context, s drivers.Session, pattern string) ([]objectMatch, error) {
+	dbs, err := s.ListSchemas(ctx)
+	if err != nil {
+		return nil, err
+	}
+	p := strings.ToLower(pattern)
+	found := []objectMatch{}
+	for _, db := range dbs {
+		if slices.Contains(mongoSystem, db) {
+			continue
+		}
+		objects, err := s.ListObjects(ctx, db)
+		if err != nil {
+			// A database the user cannot list.
+			if apperr.From(err).Kind == apperr.Database {
+				continue
+			}
+			return nil, err
+		}
+		for _, o := range objects {
+			if strings.Contains(strings.ToLower(o.Name), p) {
+				found = append(found, objectMatch{Schema: model.Str(db), Table: o.Name, Kind: o.Kind})
+			}
+		}
+	}
+	return found, nil
+}
+
+// mongoExplain runs the command with .explain() and writes the reply as
+// field: value lines.
+func mongoExplain(ctx context.Context, s drivers.Session, text string) (string, error) {
+	text = strings.TrimRight(strings.TrimSpace(text), "; \t\r\n")
+	if _, err := mongodb.Classify(text); err != nil {
+		return "", apperr.New(apperr.Invalid, err.Error())
+	}
+	r, err := query(ctx, s, text+".explain()", planRows)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	for _, row := range r.Rows {
+		b.WriteString(cellText(row, 0) + ": " + cellText(row, 1) + "\n")
+	}
+	return b.String(), nil
 }

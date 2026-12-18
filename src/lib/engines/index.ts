@@ -1,6 +1,6 @@
-import { CASSANDRA_PATH, MARIADB_PATH, MYSQL_PATH, POSTGRESQL_PATH, REDIS_PATH, SQLITE_PATH } from "./logos";
+import { CASSANDRA_PATH, MARIADB_PATH, MONGODB_PATH, MYSQL_PATH, POSTGRESQL_PATH, REDIS_PATH, SQLITE_PATH } from "./logos";
 
-export type Engine = "postgres" | "oracle" | "mysql" | "mariadb" | "sqlserver" | "sqlite" | "redis" | "cassandra";
+export type Engine = "postgres" | "oracle" | "mysql" | "mariadb" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb";
 
 /** Lexical rules used to split scripts. */
 export type { Dialect } from "../sql/split";
@@ -25,6 +25,8 @@ export interface EngineInfo {
 	keyValue?: boolean;
 	/** No transactions: the editor hides autocommit, Commit and Rollback. */
 	noTransactions?: boolean;
+	/** Document store: mongosh commands instead of SQL, collections instead of tables. */
+	documents?: boolean;
 }
 
 export const ENGINES: EngineInfo[] = [
@@ -117,6 +119,19 @@ export const ENGINES: EngineInfo[] = [
 		dialect: "cassandra",
 		short: "CASS",
 		noTransactions: true,
+	},
+	{
+		id: "mongodb",
+		label: "MongoDB",
+		driver: "Official Go driver, mongosh commands, Atlas included",
+		color: "#47A248",
+		logo: { path: MONGODB_PATH },
+		defaultPort: 27017,
+		file: false,
+		dialect: "mongodb",
+		short: "MGO",
+		noTransactions: true,
+		documents: true,
 	},
 ];
 

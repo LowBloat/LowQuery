@@ -17,6 +17,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
 
@@ -111,6 +112,9 @@ func Export(ctx context.Context, s drivers.Session, req ExportRequest, report fu
 		objects = list
 	} else {
 		objects = slices.Clone(*req.Objects)
+	}
+	if ms, ok := s.(*mongodb.Session); ok {
+		return exportMongo(ctx, ms, req, objects, reporter(req.JobID, report))
 	}
 	objects = slices.DeleteFunc(objects, func(o model.DbObject) bool {
 		return !slices.Contains(structureOrder, o.Kind)
@@ -597,6 +601,9 @@ func exportRows(ctx context.Context, s drivers.Session, req ExportRequest, table
 			return nil, err
 		}
 		sel := "SELECT * FROM " + qualified(e, req.Schema, table)
+		if e == model.MongoDB {
+			sel = mongodb.FindAll(req.Schema, table)
+		}
 		rows, err := writeRows(ctx, s, req.Format, sel, out, func(n uint64) {
 			progress(table, i+1, len(tables), n)
 		})

@@ -132,7 +132,7 @@ func toolList(version string) obj {
 		toolDef(
 			"list_schemas",
 			"List schemas",
-			"Lists the schemas (databases on MySQL, attached databases on SQLite, keyspaces on Cassandra, db0... on Redis) of a connection, and the current one.",
+			"Lists the schemas (databases on MySQL, attached databases on SQLite, keyspaces on Cassandra, databases on MongoDB, db0... on Redis) of a connection, and the current one.",
 			object(obj{{"connection", connectionProp()}}, "connection"),
 			obj{
 				{"type", "object"},
@@ -168,7 +168,7 @@ func toolList(version string) obj {
 		toolDef(
 			"describe_table",
 			"Describe table",
-			"Columns of a table or view (name, type, nullable, primary key; on Cassandra the key role: partition, clustering, static or regular) and its foreign keys, both outgoing and those referencing it. Read this before writing SQL against a table.",
+			"Columns of a table or view (name, type, nullable, primary key; on Cassandra the key role: partition, clustering, static or regular; on MongoDB the fields of a sample of the collection's documents with the types seen) and its foreign keys, both outgoing and those referencing it. Read this before writing SQL against a table.",
 			object(obj{
 				{"connection", connectionProp()},
 				{"table", obj{{"type", "string"}, {"description", "Table or view name; schema.table also works."}}},
@@ -198,7 +198,7 @@ func toolList(version string) obj {
 		toolDef(
 			"search_objects",
 			"Search objects",
-			"Finds tables, views and columns whose name contains the pattern (case-insensitive) across the schemas of a connection (on Cassandra: tables, materialized views, columns and user-defined types of every keyspace); exact and prefix matches first. On Redis, finds keys.",
+			"Finds tables, views and columns whose name contains the pattern (case-insensitive) across the schemas of a connection (on Cassandra: tables, materialized views, columns and user-defined types of every keyspace; on MongoDB: collections and views of every database); exact and prefix matches first. On Redis, finds keys.",
 			object(obj{
 				{"connection", connectionProp()},
 				{"pattern", obj{{"type", "string"}, {"description", "Part of a table or column name."}}},
@@ -221,7 +221,7 @@ func toolList(version string) obj {
 		toolDef(
 			"query",
 			"Run a query",
-			"Runs ONE read statement (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN without ANALYZE, VALUES, TABLE, reading PRAGMAs; on Cassandra SELECT and LIST; on Redis one read command) in the connection's dialect (CQL on Cassandra) and returns the rows as a table. Rows are capped at max_rows; select only the columns you need and filter in SQL.",
+			"Runs ONE read statement (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN without ANALYZE, VALUES, TABLE, reading PRAGMAs; on Cassandra SELECT and LIST; on MongoDB a read command such as find, aggregate without $out or $merge, countDocuments or distinct; on Redis one read command) in the connection's dialect (CQL on Cassandra) and returns the rows as a table. Rows are capped at max_rows; select only the columns you need and filter in SQL.",
 			object(obj{
 				{"connection", connectionProp()},
 				{"sql", obj{{"type", "string"}, {"description", "One read statement; a trailing ; is fine."}}},
@@ -242,7 +242,7 @@ func toolList(version string) obj {
 		toolDef(
 			"execute",
 			"Execute a change",
-			"Runs ONE statement of any kind (INSERT, UPDATE, DELETE, DDL, a procedure call, a CQL BEGIN BATCH ... APPLY BATCH; on Redis one command) on a connection with write access, and commits it. Use only when the user asked for the change. Returns rows affected, notices and any rows. Transaction control (BEGIN, COMMIT...) is refused: each call commits on its own.",
+			"Runs ONE statement of any kind (INSERT, UPDATE, DELETE, DDL, a procedure call, a CQL BEGIN BATCH ... APPLY BATCH; on MongoDB one mongosh command such as db.orders.updateMany(...); on Redis one command) on a connection with write access, and commits it. Use only when the user asked for the change. Returns rows affected, notices and any rows. Transaction control (BEGIN, COMMIT...) is refused: each call commits on its own.",
 			object(obj{
 				{"connection", connectionProp()},
 				{"sql", obj{{"type", "string"}, {"description", "One statement."}}},
@@ -350,6 +350,8 @@ func engineLabel(engine model.Engine) string {
 		return "Redis"
 	case model.Cassandra:
 		return "Cassandra"
+	case model.MongoDB:
+		return "MongoDB"
 	}
 	return string(engine)
 }
@@ -370,6 +372,8 @@ func dialectNotes(engine model.Engine) string {
 		return "SQLite: LIMIT n; flexible column types; schemas are attached databases (main)."
 	case model.Cassandra:
 		return "Cassandra (CQL): no joins or subqueries; filter on the partition key (other columns need an index or ALLOW FILTERING); LIMIT n; keyspaces are the schemas (write keyspace.table); names are lowercase unless double-quoted; text literals use single quotes."
+	case model.MongoDB:
+		return `MongoDB: not SQL; pass one mongosh command, such as db.orders.find({status: "open"}, {name: 1}).sort({at: -1}).limit(20), db.orders.aggregate([...]), db.orders.countDocuments({...}) or show collections. Databases are the schemas; name another one with db.getSiblingDB("name").coll.find() (use is refused). Arguments are JavaScript literals with ObjectId("..."), ISODate("..."), NumberLong(...), NumberDecimal("..."); no variables, functions or loops. describe_table lists the fields of a sample of documents.`
 	case model.Redis:
 		return "Redis: not SQL; pass one redis-cli command, such as GET key, HGETALL key or SCAN 0 MATCH user:* COUNT 100 (KEYS is refused)."
 	}
@@ -441,6 +445,13 @@ func location(p model.ConnectionProfile) string {
 	case model.Cassandra:
 		if db == "" {
 			return at(withPort(p.Host, p.Port))
+		}
+	case model.MongoDB:
+		if strings.TrimSpace(p.ConnectString) != "" {
+			return at("(connection string)")
+		}
+		if db == "" {
+			db = "test"
 		}
 	}
 	return at(withPort(p.Host, p.Port) + "/" + db)
@@ -890,6 +901,12 @@ func checkedSQL(p model.ConnectionProfile, sql string, write bool) (string, erro
 		}
 		return strings.TrimSpace(sql), nil
 	}
+	if p.Engine == model.MongoDB {
+		if err := checkMongo(sql, write); err != nil {
+			return "", refusal(err)
+		}
+		return strings.TrimSpace(sql), nil
+	}
 	stmt, err := oneStatement(sql, p.Engine)
 	if err != nil {
 		return "", err
@@ -1016,7 +1033,7 @@ func explainTool(s *server, args map[string]any, c *callCancel, info *callInfo) 
 		return nil, err
 	}
 	var send string
-	if p.Engine == model.Redis {
+	if p.Engine == model.Redis || p.Engine == model.MongoDB {
 		send = strings.TrimSpace(sql)
 	} else {
 		stmt, err := oneStatement(sql, p.Engine)

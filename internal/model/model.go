@@ -16,6 +16,7 @@ const (
 	SQLite    Engine = "sqlite"
 	Redis     Engine = "redis"
 	Cassandra Engine = "cassandra"
+	MongoDB   Engine = "mongodb"
 )
 
 // SslMode holds the libpq `sslmode` values that make sense for a desktop
@@ -61,13 +62,17 @@ type ConnectionProfile struct {
 	Port  uint16  `json:"port"`
 	// PostgreSQL, MySQL, SQL Server: database. Oracle: service name or SID.
 	// SQLite: path of the database file. Redis: logical database index.
-	// Cassandra: default keyspace (optional).
+	// Cassandra: default keyspace (optional). MongoDB: database to start in
+	// (test when empty).
 	Database          string            `json:"database"`
 	User              string            `json:"user"`
 	SavePassword      bool              `json:"savePassword"`
 	SslMode           SslMode           `json:"sslMode"`
 	OracleConnectType OracleConnectType `json:"oracleConnectType"`
-	ConnectString     string            `json:"connectString"`
+	// Oracle (custom): descriptor or Easy Connect string. MongoDB:
+	// connection string (mongodb:// or mongodb+srv://); empty means host and
+	// port.
+	ConnectString string `json:"connectString"`
 	// Alias looked up in tnsnames.ora when OracleConnectType is tns.
 	TnsAlias string `json:"tnsAlias"`
 	// Directory with tnsnames.ora / sqlnet.ora (TNS_ADMIN). Null means
@@ -81,7 +86,9 @@ type ConnectionProfile struct {
 	// SQLite: create the file when it does not exist.
 	CreateFile bool `json:"createFile"`
 	// Cassandra: local datacenter; empty means every node.
-	Datacenter string   `json:"datacenter"`
+	Datacenter string `json:"datacenter"`
+	// MongoDB: database that holds the user (admin when empty).
+	AuthSource string   `json:"authSource"`
 	AiAccess   AiAccess `json:"aiAccess"`
 }
 

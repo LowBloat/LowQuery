@@ -26,6 +26,7 @@ export interface ConnectionProfile {
 	savePassword: boolean;
 	sslMode: SslMode;
 	oracleConnectType: OracleConnectType;
+	/** Oracle (custom): descriptor or Easy Connect. MongoDB: mongodb:// or mongodb+srv:// string; empty uses host and port. */
 	connectString: string;
 	/** Alias looked up in tnsnames.ora when `oracleConnectType` is "tns". */
 	tnsAlias: string;
@@ -40,6 +41,8 @@ export interface ConnectionProfile {
 	createFile: boolean;
 	/** Cassandra: local datacenter; empty means every node the cluster reports. */
 	datacenter: string;
+	/** MongoDB: database that holds the user; empty means admin. */
+	authSource: string;
 	/** What AI agents may do through `lowquery mcp`. */
 	aiAccess: AiAccess;
 }
@@ -311,6 +314,7 @@ const DEFAULTS: Partial<Record<Engine, { database: string; user: string }>> = {
 	sqlserver: { database: "master", user: "sa" },
 	redis: { database: "0", user: "" },
 	cassandra: { database: "", user: "" },
+	mongodb: { database: "", user: "" },
 };
 
 export function emptyProfile(engine: Engine = "postgres"): ConnectionProfile {
@@ -324,7 +328,7 @@ export function emptyProfile(engine: Engine = "postgres"): ConnectionProfile {
 		database: DEFAULTS[engine]?.database ?? "",
 		user: DEFAULTS[engine]?.user ?? "",
 		savePassword: true,
-		sslMode: engine === "cassandra" ? "disable" : "prefer",
+		sslMode: engine === "cassandra" || engine === "mongodb" ? "disable" : "prefer",
 		oracleConnectType: "service",
 		connectString: "",
 		tnsAlias: "",
@@ -334,6 +338,7 @@ export function emptyProfile(engine: Engine = "postgres"): ConnectionProfile {
 		windowsAuth: false,
 		createFile: false,
 		datacenter: "",
+		authSource: "",
 		aiAccess: "off",
 	};
 }

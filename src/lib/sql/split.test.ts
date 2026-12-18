@@ -261,3 +261,23 @@ describe("isCqlBatchStart", () => {
 		expect(isCqlBatchStart("SELECT 1")).toBe(false);
 	});
 });
+
+describe("splitStatements (MongoDB)", () => {
+	it("ends a command at the end of a line or at ;", () => {
+		const sql = 'show collections\ndb.a.find({})\n\nuse shop; db.b.countDocuments()\n// note\n';
+		expect(texts(sql, "mongodb")).toEqual(["show collections", "db.a.find({})", "use shop", "db.b.countDocuments()"]);
+	});
+
+	it("keeps open brackets and chained methods together", () => {
+		const sql = 'db.orders.aggregate([\n  {$match: {a: 1}},\n  {$group: {_id: "$b"}}\n])\n  .toArray()\ndb.x.find()\n  // the newest first\n  .sort({at: -1})\n';
+		expect(texts(sql, "mongodb")).toEqual([
+			'db.orders.aggregate([\n  {$match: {a: 1}},\n  {$group: {_id: "$b"}}\n])\n  .toArray()',
+			"db.x.find()\n  // the newest first\n  .sort({at: -1})",
+		]);
+	});
+
+	it("skips brackets and ; in strings, comments and regular expressions", () => {
+		const sql = 'db.a.find({s: "a;(b", r: /x[;)]\\/y/i, t: \'}\'}) /* ; ( */\ndb.b.find()';
+		expect(texts(sql, "mongodb")).toEqual(['db.a.find({s: "a;(b", r: /x[;)]\\/y/i, t: \'}\'})', "db.b.find()"]);
+	});
+});

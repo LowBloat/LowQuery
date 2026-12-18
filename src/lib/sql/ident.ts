@@ -43,6 +43,9 @@ export function quoteIdent(name: string, engine: Engine): string {
 			return /^[a-z][a-z0-9_]*$/.test(name) && !CQL_RESERVED.has(name.toUpperCase()) ? name : `"${name.replace(/"/g, '""')}"`;
 		case "redis":
 			return redisArg(name);
+		case "mongodb":
+			// A field name as an object key.
+			return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name);
 	}
 }
 
@@ -81,6 +84,7 @@ export function redisPreview(key: string, kind: string): string {
 }
 
 export function qualified(schema: string, name: string, engine: Engine): string {
+	if (engine === "mongodb") return `db.getSiblingDB(${JSON.stringify(schema)}).getCollection(${JSON.stringify(name)})`;
 	return `${quoteIdent(schema, engine)}.${quoteIdent(name, engine)}`;
 }
 
@@ -92,6 +96,8 @@ export function previewQuery(schema: string, name: string, engine: Engine): stri
 			return `SELECT * FROM ${target} FETCH FIRST 200 ROWS ONLY`;
 		case "sqlserver":
 			return `SELECT TOP 200 * FROM ${target}`;
+		case "mongodb":
+			return `${target}.find({}).limit(200)`;
 		default:
 			return `SELECT * FROM ${target} LIMIT 200`;
 	}

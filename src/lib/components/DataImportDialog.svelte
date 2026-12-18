@@ -20,6 +20,10 @@
 	let newName = $state("");
 
 	const t = $derived(transfer.importing);
+	/** MongoDB: every column becomes a field, and there is no transaction. */
+	const mongo = $derived(t?.profile.engine === "mongodb");
+	const unit = $derived(mongo ? "collection" : "table");
+	const rowWord = $derived(mongo ? "documents" : "rows");
 	const pv = $derived(t?.preview);
 	const fileName = $derived(t?.path.split(/[\\/]/).pop() ?? "");
 
@@ -37,7 +41,7 @@
 	/** Same matching as the import: case, spaces, `_` and `-` do not matter. */
 	const key = (n: string) => n.trim().toLowerCase().replace(/[ _-]/g, "");
 	const matched = $derived(
-		!t ? [] : t.table ? pv!.columns.map((c) => t.columns.some((tc) => key(tc) === key(c))) : pv!.columns.map(() => true),
+		!t ? [] : t.table && !mongo ? pv!.columns.map((c) => t.columns.some((tc) => key(tc) === key(c))) : pv!.columns.map(() => true),
 	);
 	const matchCount = $derived(matched.filter(Boolean).length);
 	const newColumns = $derived(t && !t.table ? transfer.newColumns(t) : []);
@@ -58,8 +62,8 @@
 	<Dialog
 		open={true}
 		size="xl"
-		title={t.table ? `Import into ${t.table}` : `Import ${fileName} as a new table`}
-		description="{fileName} · {pv.format === 'csv' ? 'CSV' : 'JSON'} · {pv.encoding} · {total.toLocaleString()} rows"
+		title={t.table ? `Import into ${t.table}` : `Import ${fileName} as a new ${unit}`}
+		description="{fileName} · {pv.format === 'csv' ? 'CSV' : 'JSON'} · {pv.encoding} · {total.toLocaleString()} {rowWord}"
 		onOpenChange={(o) => {
 			if (!o) transfer.close();
 		}}
@@ -67,7 +71,7 @@
 		<div class="lq-imp">
 			{#if transfer.phase === "ready"}
 				{#if !t.table}
-					<TextField label="Table name" bind:value={newName} />
+					<TextField label={mongo ? "Collection name" : "Table name"} bind:value={newName} />
 				{/if}
 				<div class="lq-imp__options">
 					{#if pv.format === "csv"}
@@ -77,7 +81,7 @@
 						<Checkbox label="First row has the column names" bind:checked={header} onchange={reread} />
 					{/if}
 					{#if t.table}
-						<Checkbox label="Replace the table's rows" bind:checked={replace} />
+						<Checkbox label={mongo ? "Replace the collection's documents" : "Replace the table's rows"} bind:checked={replace} />
 					{/if}
 				</div>
 
@@ -88,7 +92,7 @@
 								{#each pv.columns as c, i (i)}
 									<th class:lq-imp__skip={!matched[i]} title={matched[i] ? "" : "No column of the table has this name; it is not imported"}>
 										{t.table ? c : newColumns[i]?.name}
-										<span>{t.table ? (matched[i] ? "" : "not imported") : newColumns[i]?.type}</span>
+										<span>{mongo ? (pv.format === "csv" ? pv.inferred[i] : "") : t.table ? (matched[i] ? "" : "not imported") : newColumns[i]?.type}</span>
 									</th>
 								{/each}
 							</tr>
@@ -104,7 +108,14 @@
 						</tbody>
 					</table>
 				</div>
-				{#if t.table && matchCount === 0}
+				{#if mongo}
+					<p class="lq-imp__text">
+						{pv.format === "csv"
+							? "Every column becomes a field, typed by its values: numbers and dates like 1.234,56 and 31/12/2024 are understood, and empty values leave the field out."
+							: "The documents are inserted as they are; Extended JSON ($oid, $date, $numberDecimal...) keeps their types."}
+						MongoDB imports in batches without a transaction: an error leaves the batches already inserted.
+					</p>
+				{:else if t.table && matchCount === 0}
 					<p class="lq-imp__error"><TriangleAlert size={14} aria-hidden="true" />No column of the file has the name of a column of {t.table}.</p>
 				{:else}
 					<p class="lq-imp__text">
@@ -118,7 +129,7 @@
 				{/if}
 			{:else if transfer.phase === "running"}
 				<Progress value={p?.rows ?? 0} max={Math.max(total, 1)} label="Import progress" />
-				<p class="lq-imp__text">{(p?.rows ?? 0).toLocaleString()} of {total.toLocaleString()} rows</p>
+				<p class="lq-imp__text">{(p?.rows ?? 0).toLocaleString()} of {total.toLocaleString()} {rowWord}</p>
 			{:else}
 				<p class="lq-imp__done">{transfer.result}</p>
 				{#if transfer.note}<p class="lq-imp__text">{transfer.note}</p>{/if}
@@ -131,7 +142,7 @@
 			{#if transfer.phase === "ready"}
 				<Button variant="ghost" onclick={() => transfer.close()}>Cancel</Button>
 				<Button variant="filled" disabled={(!!t.table && matchCount === 0) || (!t.table && !newName.trim()) || total === 0} onclick={start}>
-					{t.table ? `Import ${total.toLocaleString()} rows` : `Create table and import ${total.toLocaleString()} rows`}
+					{t.table || mongo ? `Import ${total.toLocaleString()} ${rowWord}` : `Create table and import ${total.toLocaleString()} rows`}
 				</Button>
 			{:else if transfer.phase === "running"}
 				<Button variant="outlined" onclick={() => transfer.cancel()}>Stop</Button>
@@ -141,7 +152,7 @@
 					onclick={() => {
 						if (t.table) workspace.openQuery(t.profile.id, previewQuery(t.schema, t.table, t.profile.engine));
 						transfer.close();
-					}}>Show rows</Button
+					}}>{mongo ? "Show documents" : "Show rows"}</Button
 				>
 				<Button variant="filled" onclick={() => transfer.close()}>Close</Button>
 			{/if}

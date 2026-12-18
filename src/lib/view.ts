@@ -117,7 +117,7 @@ export function viewRows(columns: ColumnInfo[], rows: (string | null)[][], view:
 
 /** A query the view can wrap: Redis and CQL (no subqueries), and non-SELECT statements cannot. */
 export function canViewOnServer(sql: string, dialect: Dialect): boolean {
-	if (dialect === "redis" || dialect === "cassandra") return false;
+	if (dialect === "redis" || dialect === "cassandra" || dialect === "mongodb") return false;
 	const kw = firstKeywords(sql, 1)[0];
 	return kw === "SELECT" || kw === "WITH";
 }

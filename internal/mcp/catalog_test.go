@@ -520,6 +520,14 @@ func targetOf(t *testing.T, engine string) (model.ConnectionProfile, *string) {
 		p.Datacenter = env("LQ_CASSANDRA_DC")
 		p.SslMode = model.SslDisable
 		pw = env("LQ_CASSANDRA_PASSWORD")
+	case "mongodb":
+		p.Engine = model.MongoDB
+		p.Host = env("LQ_MONGODB_HOST")
+		p.Port = port("LQ_MONGODB_PORT", 27017)
+		p.User = env("LQ_MONGODB_USER")
+		p.Database = "lq_mcp_e2e"
+		p.SslMode = model.SslDisable
+		pw = env("LQ_MONGODB_PASSWORD")
 	}
 	if pw == "" {
 		return skipWithout(t, p, nil)
