@@ -16,6 +16,10 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
   - **AI agents (MCP):** read-only connections accept only commands that read (`find`, `aggregate` without `$out`/`$merge`, `countDocuments`, `distinct`...); collection search, sampled fields and `explain` plans.
   - Highlighting and completion for collections, methods, operators and constructors.
 
+### Security
+- Built with Go 1.26.12 and `golang.org/x/net` 0.64.0, which fix excessive CPU use in IDNA processing and in forwarded trailers, and HTTP/2 connections pooled under the wrong proxy authority (GO-2026-7049, GO-2026-7051, GO-2026-7052).
+- The development server moves to Vite 8.3.7 (GHSA-p4f5-76q4-ffq7). The released app does not include it.
+
 ## [0.6.2] - 2026-12-16
 
 ### Changed
