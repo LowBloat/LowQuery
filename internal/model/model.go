@@ -8,15 +8,16 @@ import "encoding/json"
 type Engine string
 
 const (
-	Postgres  Engine = "postgres"
-	Oracle    Engine = "oracle"
-	MySQL     Engine = "mysql"
-	MariaDB   Engine = "mariadb"
-	SQLServer Engine = "sqlserver"
-	SQLite    Engine = "sqlite"
-	Redis     Engine = "redis"
-	Cassandra Engine = "cassandra"
-	MongoDB   Engine = "mongodb"
+	Postgres   Engine = "postgres"
+	Oracle     Engine = "oracle"
+	MySQL      Engine = "mysql"
+	MariaDB    Engine = "mariadb"
+	SQLServer  Engine = "sqlserver"
+	SQLite     Engine = "sqlite"
+	Redis      Engine = "redis"
+	Cassandra  Engine = "cassandra"
+	MongoDB    Engine = "mongodb"
+	ClickHouse Engine = "clickhouse"
 )
 
 // SslMode holds the libpq `sslmode` values that make sense for a desktop

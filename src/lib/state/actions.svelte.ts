@@ -67,6 +67,7 @@ const KIND_NAME: Record<string, string> = {
 	aggregate: "aggregate",
 	index: "index",
 	collection: "collection",
+	dictionary: "dictionary",
 };
 
 /** "table", "materialized view"... and "key" for Redis keys. */

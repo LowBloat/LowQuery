@@ -29,7 +29,7 @@ func TestDetectFindsFilesOfEveryTool(t *testing.T) {
 	if s := got[DBeaver]; s.Error == nil || !strings.Contains(*s.Error, "DBeaver") || s.Count != 0 {
 		t.Fatalf("%+v", s)
 	}
-	if s := got[DataGrip]; s.Error != nil || s.Count != 12 || s.Label != "DataGrip · shop" {
+	if s := got[DataGrip]; s.Error != nil || s.Count != 13 || s.Label != "DataGrip · shop" {
 		t.Fatalf("%+v", s)
 	}
 	if s := got[PgAdmin]; s.Error != nil || s.Count != 2 || s.Path != pg {

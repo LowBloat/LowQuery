@@ -11,6 +11,7 @@ import (
 	"slices"
 
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
 
@@ -50,6 +51,9 @@ func generatedColumns(ctx context.Context, s drivers.Session, schema, table stri
 	case model.SQLite:
 		sql = fmt.Sprintf("SELECT name FROM pragma_table_xinfo(%s, %s) WHERE hidden IN (2, 3)",
 			text(e, table), text(e, schema))
+	case model.ClickHouse:
+		sql = fmt.Sprintf("SELECT name FROM system.columns WHERE database = %s AND table = %s AND default_kind IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL')",
+			clickhouse.Quote(schema), clickhouse.Quote(table))
 	default:
 		// Redis; CQL has no generated columns (counters are written by UPDATE).
 		return map[string]bool{}, nil

@@ -437,6 +437,9 @@ func dbeaverEngine(provider, driver string) (model.Engine, string) {
 	if strings.Contains(provider, "cassandra") || strings.Contains(d, "cassandra") {
 		return model.Cassandra, ""
 	}
+	if provider == "clickhouse" || strings.Contains(d, "clickhouse") {
+		return model.ClickHouse, ""
+	}
 	switch provider {
 	case "postgresql", "greenplum":
 		for _, v := range [][2]string{
@@ -556,6 +559,8 @@ func defaultPort(engine model.Engine) uint16 {
 		return 6379
 	case model.Cassandra:
 		return 9042
+	case model.ClickHouse:
+		return 8123
 	}
 	return 0
 }
@@ -665,7 +670,7 @@ func manualTarget(engine model.Engine, cfg, providerProps *ojson.Object, p *mode
 		if parseU32(database) {
 			p.Database = database
 		}
-	case model.Postgres, model.MySQL, model.MariaDB:
+	case model.Postgres, model.MySQL, model.MariaDB, model.ClickHouse:
 		p.Host = host
 		p.Port = portOr(port, p.Port)
 		p.Database = database

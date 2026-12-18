@@ -352,6 +352,8 @@ func engineLabel(engine model.Engine) string {
 		return "Cassandra"
 	case model.MongoDB:
 		return "MongoDB"
+	case model.ClickHouse:
+		return "ClickHouse"
 	}
 	return string(engine)
 }
@@ -372,6 +374,8 @@ func dialectNotes(engine model.Engine) string {
 		return "SQLite: LIMIT n; flexible column types; schemas are attached databases (main)."
 	case model.Cassandra:
 		return "Cassandra (CQL): no joins or subqueries; filter on the partition key (other columns need an index or ALLOW FILTERING); LIMIT n; keyspaces are the schemas (write keyspace.table); names are lowercase unless double-quoted; text literals use single quotes."
+	case model.ClickHouse:
+		return "ClickHouse SQL: LIMIT n; databases are the schemas (database.table); backtick-quote names; count() and uniq() for fast counts; tables are column stores, so select only the columns you need; no transactions."
 	case model.MongoDB:
 		return `MongoDB: not SQL; pass one mongosh command, such as db.orders.find({status: "open"}, {name: 1}).sort({at: -1}).limit(20), db.orders.aggregate([...]), db.orders.countDocuments({...}) or show collections. Databases are the schemas; name another one with db.getSiblingDB("name").coll.find() (use is refused). Arguments are JavaScript literals with ObjectId("..."), ISODate("..."), NumberLong(...), NumberDecimal("..."); no variables, functions or loops. describe_table lists the fields of a sample of documents.`
 	case model.Redis:

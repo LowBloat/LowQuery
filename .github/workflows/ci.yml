@@ -463,6 +463,37 @@ jobs:
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/cassandra/... ./internal/transfer/... ./internal/mcp/...
 
+  clickhouse:
+    name: ClickHouse ${{ matrix.version }} integration
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        version: ["24.8", "25.8"]
+    services:
+      clickhouse:
+        image: clickhouse/clickhouse-server:${{ matrix.version }}
+        env:
+          CLICKHOUSE_PASSWORD: lowquery
+          CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+        ports: ["8123:8123"]
+        options: >-
+          --health-cmd "clickhouse-client --password lowquery --query 'SELECT 1'"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      LQ_CLICKHOUSE_HOST: 127.0.0.1
+      LQ_CLICKHOUSE_PORT: "8123"
+      LQ_CLICKHOUSE_USER: default
+      LQ_CLICKHOUSE_PASSWORD: lowquery
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Go driver, transfer and MCP tests against a real server
+        run: go test -count=1 -v ./internal/drivers/clickhouse/... ./internal/transfer/... ./internal/mcp/...
+
   mongodb:
     name: MongoDB ${{ matrix.version }} ${{ matrix.topology }} integration
     runs-on: ubuntu-22.04

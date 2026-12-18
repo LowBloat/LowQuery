@@ -25,6 +25,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/drivers/oracle"
 	"github.com/LowBloat/LowQuery/internal/model"
@@ -136,6 +137,16 @@ func search(ctx context.Context, s drivers.Session, pattern string, limit int) (
 		if found, err = mongoSearch(ctx, s, pattern); err != nil {
 			return nil, err
 		}
+	case model.ClickHouse:
+		t, err := query(ctx, s, clickhouseSearchSQL(pattern, false), limit)
+		if err != nil {
+			return nil, err
+		}
+		c, err := query(ctx, s, clickhouseSearchSQL(pattern, true), limit)
+		if err != nil {
+			return nil, err
+		}
+		found = append(tablesOf(t), columnsOf(c)...)
 	case model.SQLite:
 		if found, err = sqliteSearch(ctx, s, pattern, limit); err != nil {
 			return nil, err
@@ -191,7 +202,7 @@ func search(ctx context.Context, s drivers.Session, pattern string, limit int) (
 func foreignKeys(ctx context.Context, s drivers.Session, schema *string, table string) ([]foreignKey, []incomingKey, error) {
 	engine := s.Engine()
 	// Neither Redis, CQL nor MongoDB has foreign keys.
-	if engine == model.Redis || engine == model.Cassandra || engine == model.MongoDB {
+	if engine == model.Redis || engine == model.Cassandra || engine == model.MongoDB || engine == model.ClickHouse {
 		return []foreignKey{}, []incomingKey{}, nil
 	}
 	if table == "" {
@@ -255,6 +266,13 @@ func explainPlan(ctx context.Context, s drivers.Session, sql string) (string, er
 		return lines(r, 0), nil
 	case model.MySQL, model.MariaDB:
 		return mysqlExplain(ctx, s, sql)
+	case model.ClickHouse:
+		const prefix = "EXPLAIN "
+		r, err := query(ctx, s, prefix+sql, planRows)
+		if err != nil {
+			return "", shifted(err, prefix)
+		}
+		return lines(r, 0), nil
 	case model.Oracle:
 		return oracleExplain(ctx, s, sql)
 	case model.SQLServer:
@@ -1236,6 +1254,8 @@ func checkExplainable(engine model.Engine, sql string) error {
 		allowed = []string{"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE"}
 	case model.SQLite:
 		allowed = []string{"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "REPLACE", "VALUES"}
+	case model.ClickHouse:
+		allowed = []string{"SELECT", "WITH", "INSERT"}
 	}
 	rest := afterComments(sql, mysql)
 	if rest == "" {
@@ -1644,4 +1664,21 @@ func mongoExplain(ctx context.Context, s drivers.Session, text string) (string, 
 		b.WriteString(cellText(row, 0) + ": " + cellText(row, 1) + "\n")
 	}
 	return b.String(), nil
+}
+
+// ---------------------------------------------------------------------------
+// ClickHouse
+
+// clickhouseSearchSQL finds tables (or columns) whose name contains pattern
+// in system.tables / system.columns, leaving out the system databases.
+func clickhouseSearchSQL(pattern string, columns bool) string {
+	p := clickhouse.Quote(pattern)
+	notSystem := "database NOT IN ('system', 'information_schema', 'INFORMATION_SCHEMA')"
+	if columns {
+		return "SELECT c.database, c.table, if(t.engine IN ('View', 'MaterializedView'), 'view', 'table'), c.name, c.type " +
+			"FROM system.columns c LEFT JOIN system.tables t ON t.database = c.database AND t.name = c.table " +
+			"WHERE positionCaseInsensitiveUTF8(c.name, " + p + ") > 0 AND c." + notSystem + " ORDER BY c.database, c.table, c.position"
+	}
+	return "SELECT database, name, multiIf(engine = 'View', 'view', engine = 'MaterializedView', 'materialized view', engine = 'Dictionary', 'dictionary', 'table') " +
+		"FROM system.tables WHERE positionCaseInsensitiveUTF8(name, " + p + ") > 0 AND " + notSystem + " AND NOT is_temporary ORDER BY database, name"
 }

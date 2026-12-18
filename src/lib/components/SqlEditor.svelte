@@ -27,7 +27,7 @@
 		completionKeymap,
 	} from "@codemirror/autocomplete";
 	import { highlightSelectionMatches, searchKeymap, search } from "@codemirror/search";
-	import { sql, PostgreSQL, PLSQL, MySQL, MariaSQL, MSSQL, SQLite, Cassandra, type SQLDialect, type SQLNamespace } from "@codemirror/lang-sql";
+	import { sql, PostgreSQL, PLSQL, MySQL, MariaSQL, MSSQL, SQLite, Cassandra, SQLDialect, type SQLNamespace } from "@codemirror/lang-sql";
 	import { tags as t } from "@lezer/highlight";
 	import type { Engine } from "../api";
 	import { redisSupport } from "../engines/redis-language";
@@ -125,6 +125,19 @@
 		".cm-placeholder": { color: "var(--ca-text-hint)" },
 	});
 
+	/** ClickHouse SQL: MySQL-like quoting with its own keywords and types. */
+	const ClickHouse = SQLDialect.define({
+		keywords:
+			"select from where group by order limit offset having with as and or not in is null like ilike between case when then else end join inner left right full outer cross array asof any all on using union distinct insert into values create table view materialized database if exists drop alter add column modify rename to truncate delete update engine partition primary key settings format prewhere sample final global ttl optimize system show describe explain use set kill query interval",
+		types:
+			"int8 int16 int32 int64 int128 int256 uint8 uint16 uint32 uint64 uint128 uint256 float32 float64 bfloat16 decimal decimal32 decimal64 decimal128 decimal256 bool string fixedstring uuid date date32 datetime datetime64 enum8 enum16 lowcardinality nullable array map tuple nested json ipv4 ipv6",
+		builtin: "mergetree replacingmergetree summingmergetree aggregatingmergetree collapsingmergetree memory log tinylog distributed",
+		backslashEscapes: true,
+		hashComments: true,
+		identifierQuotes: '`"',
+		caseInsensitiveIdentifiers: false,
+	});
+
 	// Keyword sets, quoting and comment rules of each engine for highlighting
 	// and completion.
 	const DIALECTS: Record<Engine, SQLDialect> = {
@@ -137,6 +150,7 @@
 		redis: PostgreSQL,
 		cassandra: Cassandra,
 		mongodb: PostgreSQL,
+		clickhouse: ClickHouse,
 	};
 
 	/** The hint of an empty editor, in each engine's terms. */

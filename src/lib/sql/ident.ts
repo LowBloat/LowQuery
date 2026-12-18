@@ -43,6 +43,9 @@ export function quoteIdent(name: string, engine: Engine): string {
 			return /^[a-z][a-z0-9_]*$/.test(name) && !CQL_RESERVED.has(name.toUpperCase()) ? name : `"${name.replace(/"/g, '""')}"`;
 		case "redis":
 			return redisArg(name);
+		case "clickhouse":
+			// ClickHouse keeps the case of names; backticks take backslash escapes.
+			return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !reserved ? name : `\`${name.replace(/[\\`]/g, (c) => `\\${c}`)}\``;
 		case "mongodb":
 			// A field name as an object key.
 			return /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(name) ? name : JSON.stringify(name);

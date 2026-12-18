@@ -14,6 +14,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/LowBloat/LowQuery/internal/drivers/cassandra"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
 
@@ -97,6 +98,9 @@ func kindOfCQLType(typeName string) model.ValueKind {
 func columnKind(e model.Engine, typeName string) model.ValueKind {
 	if e == model.Cassandra {
 		return kindOfCQLType(typeName)
+	}
+	if e == model.ClickHouse {
+		return clickhouse.KindOf(typeName)
 	}
 	return kindOfType(typeName)
 }
@@ -200,7 +204,7 @@ func hexDigits(v string) (string, bool) {
 
 func stringLiteral(e model.Engine, v string) string {
 	switch {
-	case isMySQL(e):
+	case isMySQL(e) || e == model.ClickHouse:
 		// Backslash is an escape character in MySQL's default mode, as in
 		// mysqldump output.
 		return "'" + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), "'", "''") + "'"
@@ -297,6 +301,9 @@ func literal(e model.Engine, kind model.ValueKind, value *string) string {
 func literalTyped(e model.Engine, kind model.ValueKind, typeName string, value *string) string {
 	if e == model.Cassandra {
 		return cassandra.CQLLiteral(typeName, value)
+	}
+	if e == model.ClickHouse && typeName != "" {
+		return clickhouse.Literal(typeName, value)
 	}
 	return literal(e, kind, value)
 }

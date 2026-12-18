@@ -4,6 +4,15 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- **ClickHouse.** Connect to ClickHouse and ClickHouse Cloud through its HTTP interface (port 8123, or 8443 with TLS), with user, password in the system keychain, default database and TLS.
+  - **Exact values:** results come as the text the server prints: `Decimal`, `Int128` and `Int256` keep every digit, `DateTime64` its precision, and arrays, maps and tuples are ClickHouse literals. The row limit is applied by the server.
+  - **A session per tab:** `SET`, `USE` and temporary tables last across a tab's statements. Cancel stops the query on the server with `KILL QUERY`, and errors show their code and the failing position.
+  - **Schema browser:** databases, tables, views, materialized views, dictionaries and their columns with the sort key; `SHOW CREATE`; a table designer that writes `ENGINE = MergeTree ORDER BY` the key and `Nullable` types; rename, duplicate, empty and drop.
+  - **Export and import:** SQL scripts, CSV and JSON, with arrays and maps kept; import in batches.
+  - **AI agents (MCP):** read-only connections run with the server's `readonly` setting; table and column search and `EXPLAIN`.
+  - DBeaver and DataGrip ClickHouse connections are imported.
+
 ## [0.7.0] - 2026-12-18
 
 ### Added

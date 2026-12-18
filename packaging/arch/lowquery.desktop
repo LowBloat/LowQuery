@@ -1,10 +1,10 @@
 [Desktop Entry]
 Name=LowQuery
-Comment=Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis, Apache Cassandra and MongoDB
+Comment=Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, ClickHouse, Redis, Apache Cassandra and MongoDB
 Exec=lowquery
 Icon=lowquery
 Terminal=false
 Type=Application
 Categories=Development;Database;
-Keywords=sql;database;postgresql;oracle;mysql;mariadb;sqlserver;sqlite;redis;cassandra;mongodb;
+Keywords=sql;database;postgresql;oracle;mysql;mariadb;sqlserver;sqlite;redis;cassandra;mongodb;clickhouse;
 StartupWMClass=lowquery

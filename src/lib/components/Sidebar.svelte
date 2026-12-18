@@ -41,6 +41,7 @@
 		FileInput,
 		ArrowUpCircle,
 		FileJson,
+		BookOpen,
 	} from "@lucide/svelte";
 	import { updates } from "../state/updates.svelte";
 	import { importer } from "../state/importer.svelte";
@@ -63,7 +64,7 @@
 	let { oninsert, onnavigate }: Props = $props();
 
 	const KIND_ORDER = [
-		"collection", "table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym", "aggregate", "index",
+		"collection", "table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym", "aggregate", "index", "dictionary",
 		"string", "hash", "list", "set", "zset", "stream", "json",
 	];
 	const KIND_LABEL: Record<string, string> = {
@@ -80,6 +81,7 @@
 		synonym: "Synonyms",
 		aggregate: "Aggregates",
 		index: "Indexes",
+		dictionary: "Dictionaries",
 		string: "Strings",
 		hash: "Hashes",
 		list: "Lists",
@@ -102,6 +104,7 @@
 		synonym: Link2,
 		aggregate: Sigma,
 		index: ScanSearch,
+		dictionary: BookOpen,
 		string: KeyRound,
 		hash: Braces,
 		list: List,

@@ -520,6 +520,13 @@ func targetOf(t *testing.T, engine string) (model.ConnectionProfile, *string) {
 		p.Datacenter = env("LQ_CASSANDRA_DC")
 		p.SslMode = model.SslDisable
 		pw = env("LQ_CASSANDRA_PASSWORD")
+	case "clickhouse":
+		p.Engine = model.ClickHouse
+		p.Host = env("LQ_CLICKHOUSE_HOST")
+		p.Port = port("LQ_CLICKHOUSE_PORT", 8123)
+		p.User = env("LQ_CLICKHOUSE_USER")
+		p.SslMode = model.SslDisable
+		pw = env("LQ_CLICKHOUSE_PASSWORD")
 	case "mongodb":
 		p.Engine = model.MongoDB
 		p.Host = env("LQ_MONGODB_HOST")

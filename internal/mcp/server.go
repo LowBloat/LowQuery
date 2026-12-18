@@ -713,7 +713,7 @@ func (s *server) run(p model.ConnectionProfile, kind callKind, c *callCancel, op
 		})
 		engine := session.Engine()
 		// Redis, Cassandra and MongoDB have no transactions to roll back.
-		if healthy && readOnly && engine != model.Redis && engine != model.Cassandra && engine != model.MongoDB {
+		if healthy && readOnly && engine != model.Redis && engine != model.Cassandra && engine != model.MongoDB && engine != model.ClickHouse {
 			healthy = withGrace(func(ctx context.Context) error {
 				_, err := session.EndTransaction(ctx, false)
 				return err
@@ -784,6 +784,10 @@ func makeReadOnly(ctx context.Context, session drivers.Session) error {
 		err = execSQL(ctx, session, "SET SESSION TRANSACTION READ ONLY")
 	case model.SQLite:
 		err = execSQL(ctx, session, "PRAGMA query_only = ON")
+	case model.ClickHouse:
+		// readonly = 2: the server refuses writes but still takes the
+		// per-query settings (row limit) the driver sends.
+		return execSQL(ctx, session, "SET readonly = 2")
 	case model.Redis, model.Cassandra, model.MongoDB:
 		return nil
 	}

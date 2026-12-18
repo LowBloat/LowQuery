@@ -7,7 +7,7 @@ package transfer
 //
 // SQLite always runs. The server engines run when their variables are set
 // (the same ones the driver tests read): LQ_PG_*, LQ_ORA_*, LQ_MYSQL_*,
-// LQ_MSSQL_* and LQ_CASSANDRA_*. Each test works on a table (Cassandra: a
+// LQ_MSSQL_*, LQ_CASSANDRA_* and LQ_CLICKHOUSE_*. Each test works on a table (Cassandra: a
 // keyspace) named uniquely, dropped at the end.
 //
 // Cassandra has no ORDER BY on this table, no identity or generated columns,
@@ -119,6 +119,20 @@ line \ back; -- x', 123456789012345678901234567890, 1234567890.0987654321, '2024
 			},
 			compare: "id, name, big, amount, born, seen, flag, data, uid, nums, tags, scores",
 		}
+	case model.ClickHouse:
+		return roundTripCase{
+			create: `CREATE TABLE lq_schema.lq_xfer (
+                id UInt32, name Nullable(String), amount Nullable(Decimal(12, 2)), born Nullable(Date),
+                seen Nullable(DateTime64(3)), flag Nullable(Bool), big Int128, tags Array(String),
+                attrs Map(String, Int32), total Nullable(Decimal(14, 2)) MATERIALIZED amount * 2)
+                ENGINE = MergeTree ORDER BY id`,
+			fill: []string{`INSERT INTO lq_schema.lq_xfer (id, name, amount, born, seen, flag, big, tags, attrs) VALUES
+                 (1, 'it\'s "quoted"\nline \\ back', 1234.56, '2024-02-29', '2024-02-29 13:45:10.250', true,
+                  -170141183460469231731687303715884105728, ['a', 'it\'s, [x]'], {'k': 1, 'it\'s': -2}),
+                 (2, 'Ação ☃', -0.5, NULL, NULL, false, 0, [], {}),
+                 (3, NULL, NULL, '1999-12-31', NULL, NULL, 170141183460469231731687303715884105727, ['z'], {'a': 0})`},
+			compare: "id, name, amount, born, seen, flag, big, tags, attrs, total",
+		}
 	}
 	return roundTripCase{
 		create: `CREATE TABLE lq_schema.lq_xfer (
@@ -140,7 +154,7 @@ func dialect(e model.Engine) string {
 		return "postgres"
 	case model.Oracle:
 		return "oracle"
-	case model.MySQL, model.MariaDB:
+	case model.MySQL, model.MariaDB, model.ClickHouse:
 		return "mysql"
 	case model.SQLServer:
 		return "sqlserver"
@@ -400,6 +414,18 @@ func TestSQLServerExportImportRoundTrip(t *testing.T) {
 	pw := os.Getenv("LQ_MSSQL_PASSWORD")
 	s := openSession(t, p, &pw)
 	checkRoundTrip(t, s, "dbo")
+}
+
+func TestClickHouseExportImportRoundTrip(t *testing.T) {
+	p := serverProfile(t, model.ClickHouse, "LQ_CLICKHOUSE_HOST")
+	p.Port = port("LQ_CLICKHOUSE_PORT", 8123)
+	p.User = os.Getenv("LQ_CLICKHOUSE_USER")
+	p.SslMode = model.SslDisable
+	s := openSession(t, p, password("LQ_CLICKHOUSE_PASSWORD"))
+	db := uniqueName("lq_xfer_db_")
+	mustRun(t, s, "CREATE DATABASE "+db)
+	t.Cleanup(func() { _, _ = s.Execute(bg, model.ExecRequest{SQL: "DROP DATABASE IF EXISTS " + db}) })
+	checkRoundTrip(t, s, db)
 }
 
 func cassandraSession(t *testing.T) drivers.Session {

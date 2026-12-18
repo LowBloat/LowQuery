@@ -39,6 +39,7 @@ LowQuery is a Go desktop app built on Wails v3. The interface is Svelte 5 with t
 | `drivers/sqlite/` | SQLite session on `ncruces/go-sqlite3` (SQLite compiled to Wasm and translated to Go, no cgo) |
 | `drivers/redis/` | Redis and Valkey session on `go-redis` |
 | `drivers/cassandra/` | Apache Cassandra session on `gocql` (`apache/cassandra-gocql-driver/v2`) |
+| `drivers/clickhouse/` | ClickHouse session over its HTTP interface with `net/http` (no driver dependency) |
 | `drivers/mongodb/` | MongoDB session on the official Go driver (`go.mongodb.org/mongo-driver/v2`): `shell.go` reads mongosh commands, `literal.go` their values, `run.go` turns them into server commands, `format.go` writes BSON as text, `edit.go` saves grid edits |
 | `drivers/fixtures/` | Runs the SQL the interface writes (grid sort and filter, tree actions) against each real database |
 | `mcp/` | `lowquery mcp`: MCP server over stdio for AI agents (`server.go` protocol and sessions, `tools.go`, `guard.go` statement checks, `catalog.go` search/foreign keys/plans per engine, `audit.go` activity log); see [AI.md](AI.md) |
@@ -114,6 +115,16 @@ Driver tests against real servers live next to each driver (`integration_test.go
 - The schema browser reads `system_schema` (and `system_virtual_schema` for the virtual keyspaces of 4.0+): keyspaces are the schemas; tables, materialized views, types, functions and aggregates (named `name(argument types)`, since CQL allows overloads) and indexes are the objects. `DESCRIBE` is a cqlsh command, not part of the protocol, so `object_ddl` builds the `CREATE` statements from the catalog.
 - Imports run one `INSERT` per row without a transaction (multi-partition batches are an anti-pattern in Cassandra), so a failed import leaves the rows already written.
 
+### ClickHouse
+
+- The session speaks ClickHouse's HTTP interface: one POST per statement with the SQL as its body, the user and password in the `X-ClickHouse-User`/`X-ClickHouse-Key` headers. TLS `prefer` uses HTTPS when a TLS handshake on the port works.
+- Results come as `JSONCompactStringsEachRowWithNamesAndTypes`: names, types, then rows of values as the text the server prints, so `Decimal`, `Int128`/`Int256` and `DateTime64` keep every digit and arrays, maps and tuples are ClickHouse literals. `ᴺᵁᴸᴸ` in a `Nullable` column is NULL. An error after some rows arrives as a last line with the exception, which becomes the error.
+- A `session_id` per session keeps `SET`, temporary tables and the like; the current database is sent with every request (`USE` updates it), so it outlives an idle session the server dropped.
+- Row-returning statements run with `max_result_rows` and `result_overflow_mode = break`; reading stops at the limit + 1 and `KILL QUERY ... SYNC` ends the rest so the session is free again. Cancel sends `KILL QUERY` for the statement's `query_id` and drops the request.
+- No transactions (the interface hides the controls) and no grid edits: ClickHouse changes rows with mutations (`ALTER TABLE ... UPDATE`), which run in the background. Imports insert in batches without a transaction.
+- The tree reads `system.databases`, `system.tables` (tables, views, materialized views, dictionaries) and `system.columns`; `object_ddl` is `SHOW CREATE`. The table designer writes `ENGINE = MergeTree ORDER BY` the key columns, and nullability as `Nullable(T)`.
+- The grid sorts and filters a truncated result locally: the SQL it writes for the other engines is not ClickHouse SQL.
+
 ### MongoDB
 
 - MongoDB is not SQL: the editor takes mongosh commands (`show dbs`, `use shop`, `db.orders.find({...}).sort({...}).limit(n)`, `aggregate`, `insertOne`, `updateMany`, `findOneAndUpdate`, `createIndex`, `db.runCommand({...})`...). `shell.go` parses the call chain and `literal.go` the arguments: JavaScript object literals with the shell's constructors (`ObjectId`, `ISODate`, `NumberLong`, `NumberDecimal`, `UUID`, `BinData`, `Timestamp`, regular expressions) and Extended JSON wrappers (`{"$oid": ...}`). There is no JavaScript engine: variables, functions and loops are refused with a message.
@@ -163,6 +174,7 @@ Driver tests against real servers live next to each driver (`integration_test.go
 | SQL Server | `OBJECT_DEFINITION` for views, routines and triggers; tables, sequences, synonyms and alias types scripted from `sys.*` views; batches separated by `GO` |
 | SQLite | The statements kept in `sqlite_schema` for the table, its indexes and triggers |
 | Apache Cassandra | `system_schema`: `CREATE TABLE` with its primary key, clustering order and options followed by the table's `CREATE INDEX` statements; materialized views, types, functions, aggregates, indexes and keyspaces |
+| ClickHouse | `SHOW CREATE TABLE`, `SHOW CREATE DICTIONARY` |
 | MongoDB | `listCollections` and `listIndexes`: `db.createCollection` with the collection's options (validator, capped, time series...) and its `createIndex` commands; `db.createView` with the view's pipeline |
 
 The statements the menus and the table designer run come from `lib/sql/ddl.ts`. They run one at a time on the tree's session (never a tab's, so an open transaction in a tab is not touched), and every one is shown before it runs. `lib/sql/ddl.fixtures.json` holds them for a fixed scenario per dialect; `internal/drivers/fixtures` runs that scenario on every database in CI, including a round trip of the DDL each driver reads back (drop the object, run its DDL, compare the columns).
@@ -191,6 +203,7 @@ A result is editable only when the driver can prove which table row each grid ro
 | SQL Server | `sys.dm_exec_describe_first_result_set` in browse mode, with the keys from `sys.indexes` in the same batch | Several tables or the same table twice, a table in another database, set operators; computed and rowversion columns are not editable |
 | SQLite | Column metadata (`sqlite3_column_table_name`) checked against `EXPLAIN QUERY PLAN`; `rowid` works as the key of a table without one | Compound selects, more than one table scan, results without the key |
 | Apache Cassandra | The table of each result column (the result metadata names it); keys from `system_schema.columns` | Several tables, aliases, counters, materialized views, system tables, results without the whole primary key |
+| ClickHouse | — | Always read-only: rows change through mutations (`ALTER TABLE ... UPDATE`) or lightweight `DELETE` |
 | MongoDB | A `find` or `findOne` on one collection; documents are matched by `_id` and fields set with `$set`, converted back to the column's BSON type | `aggregate`, views, system collections, projections that compute or reshape fields, results without `_id` |
 
 `apply_changes` receives the target and a list of updates (old key plus new values), deletes and inserts. Each driver builds one statement per change with quoted, schema-qualified names and binds every value, converting the text the grid shows back into the column type the engine's own way (typed binds or explicit conversions that do not depend on session date or number formats). Every UPDATE and DELETE must touch exactly one row. With autocommit on the whole save is one transaction; inside an open transaction it runs behind a savepoint, so a failed save is undone without losing earlier work. After saving, the interface runs the query again to show what the database now holds.

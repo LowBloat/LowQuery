@@ -12,6 +12,8 @@ package mcp
 //   - Redis: LQ_REDIS_HOST, LQ_REDIS_PORT, LQ_REDIS_PASSWORD
 //   - Cassandra: LQ_CASSANDRA_HOST, LQ_CASSANDRA_PORT (9042), LQ_CASSANDRA_USER,
 //     LQ_CASSANDRA_PASSWORD, LQ_CASSANDRA_DC
+//   - ClickHouse: LQ_CLICKHOUSE_HOST, LQ_CLICKHOUSE_PORT (8123), LQ_CLICKHOUSE_USER,
+//     LQ_CLICKHOUSE_PASSWORD
 //   - MongoDB: LQ_MONGODB_HOST, LQ_MONGODB_PORT (27017), LQ_MONGODB_USER,
 //     LQ_MONGODB_PASSWORD
 //
@@ -1265,4 +1267,57 @@ func TestMCPMongoDBServer(t *testing.T) {
 	hasEntry(t, log, "the write", func(a AuditEntry) bool {
 		return a.Tool == "execute" && a.OK && is(a.ConnectionID, rw)
 	})
+}
+
+// ---------------------------------------------------------------------------
+// ClickHouse
+
+func TestMCPClickHouseServer(t *testing.T) {
+	e := startE2e(t, "clickhouse", "clickhouse", []string{"DROP TABLE IF EXISTS default.lq_mcp_e2e_events"})
+	ro, rw := e.ro, e.rw
+	e.checkConnections()
+
+	e.write("CREATE TABLE default.lq_mcp_e2e_events (id UInt64, kind String, amount Decimal(18, 4)) ENGINE = MergeTree ORDER BY id")
+	e.write("INSERT INTO default.lq_mcp_e2e_events SELECT number, if(number % 2 = 0, 'even', 'odd'), number / 4 FROM numbers(1000)")
+
+	found := e.ok("search_objects", args("connection", ro, "pattern", "lq_mcp_e2e_ev"))
+	matches := arr(structuredOf(found)["matches"])
+	if len(matches) == 0 || mapOf(matches[0])["table"] != e.n("lq_mcp_e2e_events") {
+		t.Fatal(jsonText(matches))
+	}
+	described := e.ok("describe_table", args("connection", ro, "table", "default.lq_mcp_e2e_events"))
+	if !strings.Contains(textOf(described), "Decimal(18, 4)") {
+		t.Fatal(textOf(described))
+	}
+	if plan := e.ok("explain", args("connection", ro, "sql", "SELECT count() FROM default.lq_mcp_e2e_events WHERE id > 10")); !strings.Contains(textOf(plan), "Expression") {
+		t.Fatal(textOf(plan))
+	}
+	r := e.ok("query", args("connection", ro, "sql", "SELECT kind, count(), sum(amount) FROM default.lq_mcp_e2e_events GROUP BY kind ORDER BY kind"))
+	if c := cells(r); !slices.Equal(c, []string{"even", "500", "62375", "odd", "500", "62500"}) {
+		t.Fatal(c)
+	}
+	r = e.ok("query", args("connection", ro, "sql", "SELECT id FROM default.lq_mcp_e2e_events ORDER BY id", "max_rows", 5))
+	if structuredOf(r)["truncated"] != true || len(cells(r)) != 5 {
+		t.Fatal(jsonText(r))
+	}
+
+	// Read-only: refused by the classifier, and by the server's readonly
+	// setting for anything that slips through.
+	for _, sql := range []string{
+		"INSERT INTO default.lq_mcp_e2e_events VALUES (5000, 'x', 1)",
+		"ALTER TABLE default.lq_mcp_e2e_events DELETE WHERE 1",
+		"DROP TABLE default.lq_mcp_e2e_events",
+		"TRUNCATE TABLE default.lq_mcp_e2e_events",
+	} {
+		if m := e.refused("query", args("connection", ro, "sql", sql)); !strings.Contains(m, readOnlyMsg) {
+			t.Fatalf("%s: %s", sql, m)
+		}
+	}
+	if m := e.refused("execute", args("connection", rw, "sql", "USE system")); !strings.Contains(m, "database.table") {
+		t.Fatal(m)
+	}
+	e.write("INSERT INTO default.lq_mcp_e2e_events VALUES (5000, 'x', 1)")
+	if c := cells(e.ok("query", args("connection", rw, "sql", "SELECT count() FROM default.lq_mcp_e2e_events"))); !slices.Equal(c, []string{"1001"}) {
+		t.Fatal(c)
+	}
 }

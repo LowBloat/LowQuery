@@ -110,8 +110,10 @@ func TestDataGripProjectFileWithLocalSettings(t *testing.T) {
 		t.Fatalf("%+v", redis)
 	}
 
-	if got := skipped(t, p, "warehouse"); got != "ClickHouse is not supported by LowQuery." {
-		t.Fatal(got)
+	warehouse := find(t, p, "ch-1")
+	if warehouse.Profile.Engine != model.ClickHouse || warehouse.Profile.Host != "ch.local" || warehouse.Profile.Port != 8123 ||
+		warehouse.Profile.Database != "default" || warehouse.Profile.SslMode != model.SslDisable {
+		t.Fatalf("%+v", warehouse.Profile)
 	}
 	if got := skipped(t, p, "no-url"); got != "Has no JDBC URL." {
 		t.Fatal(got)
@@ -119,7 +121,7 @@ func TestDataGripProjectFileWithLocalSettings(t *testing.T) {
 	if got := skipped(t, p, "broken"); !strings.HasPrefix(got, "Uses a JDBC URL") {
 		t.Fatal(got)
 	}
-	if len(p.candidates) != 12 || len(p.passwords) != 0 {
+	if len(p.candidates) != 13 || len(p.passwords) != 0 {
 		t.Fatalf("%d candidates, %d passwords", len(p.candidates), len(p.passwords))
 	}
 	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "keychain") {

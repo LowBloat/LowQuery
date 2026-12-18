@@ -741,7 +741,8 @@ func Import(ctx context.Context, s drivers.Session, req ImportRequest, report fu
 	// the INSERTs are not wrapped in BEGIN BATCH either: a batch spanning
 	// partitions is an anti-pattern. Each row is its own statement; the
 	// chunks only group the progress reports.
-	transactional := e != model.Cassandra
+	// ClickHouse has no transactions either: each INSERT is applied on its own.
+	transactional := e != model.Cassandra && e != model.ClickHouse
 	wasAutocommit := transactional && s.TxState().Autocommit
 	if wasAutocommit {
 		if _, err := s.SetAutocommit(ctx, false); err != nil {
@@ -760,8 +761,11 @@ func Import(ctx context.Context, s drivers.Session, req ImportRequest, report fu
 		if req.Replace {
 			// CQL cannot DELETE without a key.
 			clear := "DELETE FROM"
-			if e == model.Cassandra {
+			switch e {
+			case model.Cassandra:
 				clear = "TRUNCATE"
+			case model.ClickHouse:
+				clear = "TRUNCATE TABLE"
 			}
 			if err := run(clear + " " + target); err != nil {
 				return 0, err

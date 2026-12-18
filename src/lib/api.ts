@@ -315,6 +315,7 @@ const DEFAULTS: Partial<Record<Engine, { database: string; user: string }>> = {
 	redis: { database: "0", user: "" },
 	cassandra: { database: "", user: "" },
 	mongodb: { database: "", user: "" },
+	clickhouse: { database: "default", user: "default" },
 };
 
 export function emptyProfile(engine: Engine = "postgres"): ConnectionProfile {
@@ -328,7 +329,7 @@ export function emptyProfile(engine: Engine = "postgres"): ConnectionProfile {
 		database: DEFAULTS[engine]?.database ?? "",
 		user: DEFAULTS[engine]?.user ?? "",
 		savePassword: true,
-		sslMode: engine === "cassandra" || engine === "mongodb" ? "disable" : "prefer",
+		sslMode: engine === "cassandra" || engine === "mongodb" || engine === "clickhouse" ? "disable" : "prefer",
 		oracleConnectType: "service",
 		connectString: "",
 		tnsAlias: "",

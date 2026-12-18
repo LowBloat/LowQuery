@@ -15,7 +15,7 @@ license: AGPL-3.0-only
 section: devel
 priority: optional
 description: |-
-  Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis, Apache Cassandra and MongoDB
+  Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, ClickHouse, Redis, Apache Cassandra and MongoDB
   LowQuery is a lightweight SQL client for people who work with multiple databases, with a native driver for each one.
 
 contents:
@@ -52,6 +52,6 @@ overrides:
       - libgtk-3.so.0()(64bit)
 
 rpm:
-  summary: Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis, Apache Cassandra and MongoDB
+  summary: Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, ClickHouse, Redis, Apache Cassandra and MongoDB
   group: Development/Tools
   compression: gzip

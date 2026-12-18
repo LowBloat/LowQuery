@@ -281,3 +281,10 @@ describe("splitStatements (MongoDB)", () => {
 		expect(texts(sql, "mongodb")).toEqual(['db.a.find({s: "a;(b", r: /x[;)]\\/y/i, t: \'}\'})', "db.b.find()"]);
 	});
 });
+
+describe("splitStatements (ClickHouse)", () => {
+	it("reads backslash escapes, backticks and # comments", () => {
+		const sql = "SELECT 'a\\';b', `x;y` FROM t; # note;\nSELECT \"c;d\" FROM u";
+		expect(texts(sql, "clickhouse")).toEqual(["SELECT 'a\\';b', `x;y` FROM t", 'SELECT "c;d" FROM u']);
+	});
+});

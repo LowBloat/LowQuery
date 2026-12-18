@@ -18,6 +18,7 @@
 		sqlite: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"],
 		redis: [],
 		mongodb: [],
+		clickhouse: ["String", "Int32", "Int64", "UInt32", "UInt64", "Float64", "Decimal(18, 2)", "Bool", "Date", "Date32", "DateTime", "DateTime64(3)", "UUID", "LowCardinality(String)", "Array(String)", "Map(String, String)", "IPv4", "JSON"],
 		cassandra: ["text", "int", "bigint", "smallint", "tinyint", "varint", "decimal", "float", "double", "boolean", "uuid", "timeuuid", "timestamp", "date", "time", "duration", "blob", "inet", "counter", "list<text>", "set<text>", "map<text, int>", "vector<float, 3>"],
 	};
 	const DEFAULT_TYPE: Record<Engine, string> = {
@@ -29,6 +30,7 @@
 		sqlite: "TEXT",
 		redis: "",
 		mongodb: "",
+		clickhouse: "String",
 		cassandra: "text",
 	};
 	const ID_TYPE: Record<Engine, string> = {
@@ -40,6 +42,7 @@
 		sqlite: "INTEGER",
 		redis: "",
 		mongodb: "",
+		clickhouse: "UInt64",
 		cassandra: "uuid",
 	};
 

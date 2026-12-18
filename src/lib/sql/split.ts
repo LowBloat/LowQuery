@@ -7,7 +7,7 @@
  * MongoDB commands are mongosh lines (see splitMongo).
  */
 
-export type Dialect = "postgres" | "oracle" | "mysql" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb";
+export type Dialect = "postgres" | "oracle" | "mysql" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb" | "clickhouse";
 
 export interface SqlStatement {
 	/** Statement text, without the terminator (`;`, `/`, `GO` or a custom delimiter). */
@@ -326,7 +326,7 @@ export function splitStatements(
 
 		// Line comments. MySQL needs whitespace after "--" and also accepts "#"; CQL accepts "//".
 		const dashComment = c === "-" && next === "-" && (dialect !== "mysql" || next === undefined || /\s/.test(sql[i + 2] ?? " "));
-		if (dashComment || (dialect === "mysql" && c === "#") || (dialect === "cassandra" && c === "/" && next === "/")) {
+		if (dashComment || ((dialect === "mysql" || dialect === "clickhouse") && c === "#") || (dialect === "cassandra" && c === "/" && next === "/")) {
 			while (i < n && sql[i] !== "\n") i++;
 			continue;
 		}
@@ -376,6 +376,7 @@ export function splitStatements(
 		if (c === "'") {
 			const backslash =
 				dialect === "mysql" ||
+				dialect === "clickhouse" ||
 				(dialect === "postgres" && (sql[i - 1] === "E" || sql[i - 1] === "e") && !isIdentChar(sql[i - 2]));
 			i = skipQuoted(sql, i, "'", backslash);
 			continue;
@@ -383,12 +384,13 @@ export function splitStatements(
 
 		// Double quotes: identifier (string with escapes in MySQL).
 		if (c === '"') {
-			i = skipQuoted(sql, i, '"', dialect === "mysql");
+			// ClickHouse: a double-quoted identifier, with backslash escapes like its strings.
+			i = skipQuoted(sql, i, '"', dialect === "mysql" || dialect === "clickhouse");
 			continue;
 		}
 
 		// Backtick identifiers (MySQL, SQLite) and [bracket] identifiers (SQL Server, SQLite).
-		if (c === "`" && (dialect === "mysql" || dialect === "sqlite")) {
+		if (c === "`" && (dialect === "mysql" || dialect === "sqlite" || dialect === "clickhouse")) {
 			i = skipQuoted(sql, i, "`", false);
 			continue;
 		}

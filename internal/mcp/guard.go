@@ -42,7 +42,8 @@ func dialectOf(engine model.Engine) sqlDialect {
 		return dPostgres
 	case model.Oracle:
 		return dOracle
-	case model.MySQL, model.MariaDB:
+	case model.MySQL, model.MariaDB, model.ClickHouse:
+		// ClickHouse quotes like MySQL: backslash escapes, backticks, # comments.
 		return dMysql
 	case model.SQLServer:
 		return dSQLServer
@@ -862,6 +863,8 @@ func checkWrite(stmt *checked, engine model.Engine) error {
 		// later calls.
 		case first == "USE" && engine == model.Cassandra:
 			return errors.New("USE changes the session keyspace; qualify names as keyspace.table instead.")
+		case (first == "USE" || first == "SET") && engine == model.ClickHouse:
+			return fmt.Errorf("%s changes the session for later calls; qualify names as database.table and put settings in a SETTINGS clause instead.", first)
 		case first == "BEGIN":
 			switch engine {
 			case model.Oracle:

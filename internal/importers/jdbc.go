@@ -27,6 +27,18 @@ func applyURL(url string, p *model.ConnectionProfile) error {
 	if r, ok := stripPrefixFold(rest, "mariadb:"); ok {
 		return hostDB(r, model.MariaDB, 3306, p, mysqlParams)
 	}
+	for _, prefix := range []string{"clickhouse:http:", "ch:http:", "clickhouse:", "ch:"} {
+		if r, ok := stripPrefixFold(rest, prefix); ok {
+			p.SslMode = model.SslDisable
+			return hostDB(r, model.ClickHouse, 8123, p, clickhouseParams)
+		}
+	}
+	for _, prefix := range []string{"clickhouse:https:", "ch:https:"} {
+		if r, ok := stripPrefixFold(rest, prefix); ok {
+			p.SslMode = model.SslRequire
+			return hostDB(r, model.ClickHouse, 8443, p, clickhouseParams)
+		}
+	}
 	if r, ok := stripPrefixFold(rest, "sqlserver:"); ok {
 		sqlserverURL(r, p)
 		return nil
@@ -202,6 +214,26 @@ func pgSslMode(v string) (model.SslMode, bool) {
 		return model.SslVerifyFull, true
 	}
 	return "", false
+}
+
+// clickhouseParams reads the ClickHouse JDBC driver's ssl and user.
+func clickhouseParams(k, v string, p *model.ConnectionProfile) {
+	switch lowerASCII(k) {
+	case "ssl":
+		if eqFold(v, "true") {
+			p.SslMode = model.SslRequire
+		}
+	case "sslmode":
+		if eqFold(v, "strict") {
+			p.SslMode = model.SslVerifyFull
+		} else if eqFold(v, "none") && p.SslMode != model.SslDisable {
+			p.SslMode = model.SslRequire
+		}
+	case "user":
+		if p.User == "" {
+			p.User = v
+		}
+	}
 }
 
 func mysqlParams(k, v string, p *model.ConnectionProfile) {

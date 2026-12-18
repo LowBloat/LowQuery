@@ -445,6 +445,14 @@
 									required
 									autocomplete="off"
 								/>
+							{:else if form.engine === "clickhouse"}
+								<TextField
+									label="Host"
+									description="The HTTP interface: port 8123, or 8443 with TLS (ClickHouse Cloud)."
+									bind:value={form.host}
+									required
+									autocomplete="off"
+								/>
 							{:else}
 								<TextField label="Host" bind:value={form.host} required autocomplete="off" />
 							{/if}
@@ -493,7 +501,7 @@
 						{/if}
 						{#if form.engine !== "oracle" && !(form.engine === "mongodb" && mongoUri)}
 							<Select
-								label={form.engine === "sqlserver" ? "Encryption" : form.engine === "redis" || form.engine === "cassandra" || form.engine === "mongodb" ? "TLS" : "SSL"}
+								label={form.engine === "sqlserver" ? "Encryption" : form.engine === "redis" || form.engine === "cassandra" || form.engine === "mongodb" || form.engine === "clickhouse" ? "TLS" : "SSL"}
 								options={sslOptions}
 								bind:value={form.sslMode}
 							/>
