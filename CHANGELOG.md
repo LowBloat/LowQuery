@@ -4,6 +4,8 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
 ### Added
 - **MongoDB.** Connect to MongoDB 4.0 and later through the official Go driver: one server, a replica set (`host1:27017,host2:27017`) or a `mongodb://` / `mongodb+srv://` connection string (Atlas), with user, password in the system keychain, authentication database and TLS.
   - **mongosh commands in the editor:** `show dbs`, `show collections`, `use shop`, `db.orders.find({...}).sort({...}).limit(n)`, `aggregate([...])`, `countDocuments`, `distinct`, `insertOne`/`insertMany`, `updateOne`/`updateMany`, `replaceOne`, `deleteOne`/`deleteMany`, `findOneAndUpdate`, `createIndex`, `explain()`, `db.runCommand({...})` and more. Arguments are JavaScript literals with `ObjectId`, `ISODate`, `NumberLong`, `NumberDecimal`, `UUID`, regular expressions and Extended JSON. A mistake is underlined where it is.
@@ -237,7 +239,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/LowBloat/LowQuery/compare/v0.5.7...v0.6.0
