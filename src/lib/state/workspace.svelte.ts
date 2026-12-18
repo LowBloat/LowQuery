@@ -158,7 +158,19 @@ interface Draft {
 	maxRows: number;
 }
 
-function describeCommand(sql: string, result: ExecResult): string {
+/** mongosh methods that write, for the log line. */
+const MONGO_WRITE = /\.(insertOne|insertMany|insert|updateOne|updateMany|update|replaceOne|deleteOne|deleteMany|remove|findOneAndUpdate|findOneAndReplace|findOneAndDelete)\s*\(/;
+
+function describeCommand(sql: string, result: ExecResult, dialect?: string): string {
+	if (dialect === "mongodb") {
+		const write = MONGO_WRITE.exec(sql)?.[1];
+		if (write && result.rowsAffected != null) {
+			const n = result.rowsAffected;
+			return `${write}: ${n.toLocaleString()} ${n === 1 ? "document affected" : "documents affected"}`;
+		}
+		const method = /\.([A-Za-z_$][\w$]*)\s*\(/.exec(sql)?.[1] ?? sql.trim().split(/\s+/).slice(0, 2).join(" ");
+		return `${method || "Command"} executed`;
+	}
 	const kw = firstKeywords(sql, 3);
 	const head = kw.slice(0, kw[0] === "CREATE" || kw[0] === "DROP" || kw[0] === "ALTER" ? 2 : 1).join(" ");
 	const verb = head || "Statement";
@@ -434,7 +446,7 @@ export class Workspace {
 							{ sql: stmt.text, elapsedMs: result.elapsedMs },
 						);
 					} else {
-						tab.addLog("success", describeCommand(stmt.text, result), {
+						tab.addLog("success", describeCommand(stmt.text, result, dialect), {
 							sql: stmt.text,
 							elapsedMs: result.elapsedMs,
 						});

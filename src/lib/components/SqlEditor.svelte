@@ -31,6 +31,7 @@
 	import { tags as t } from "@lezer/highlight";
 	import type { Engine } from "../api";
 	import { redisSupport } from "../engines/redis-language";
+	import { mongoSupport } from "../engines/mongodb-language";
 	import type { EditorError } from "../state/workspace.svelte";
 
 	interface Props {
@@ -135,13 +136,31 @@
 		sqlite: SQLite,
 		redis: PostgreSQL,
 		cassandra: Cassandra,
+		mongodb: PostgreSQL,
 	};
 
+	/** The hint of an empty editor, in each engine's terms. */
+	function placeholderFor(e: Engine): Extension {
+		if (e === "mongodb") {
+			return cmPlaceholder("Write mongosh commands here, such as db.orders.find({}). Ctrl+Enter runs the one under the cursor; Ctrl+Shift+Enter runs them all.");
+		}
+		return cmPlaceholder("Write SQL here. Ctrl+Enter runs the statement under the cursor; Ctrl+Shift+Enter runs the script.");
+	}
+
 	function languageFor(e: Engine, ns: SQLNamespace, def?: string): Extension {
+		return [placeholderFor(e), languageOf(e, ns, def)];
+	}
+
+	function languageOf(e: Engine, ns: SQLNamespace, def?: string): Extension {
 		if (e === "redis") {
 			// Keys loaded in the tree, from every database.
 			const keys = Object.values(ns as Record<string, Record<string, unknown>>).flatMap((db) => Object.keys(db ?? {}));
 			return redisSupport(keys);
+		}
+		if (e === "mongodb") {
+			// Collections loaded in the tree, from every database.
+			const names = Object.values(ns as Record<string, Record<string, unknown>>).flatMap((db) => Object.keys(db ?? {}));
+			return mongoSupport([...new Set(names)]);
 		}
 		return sql({
 			dialect: DIALECTS[e] ?? PostgreSQL,
@@ -192,7 +211,6 @@
 					syntaxHighlighting(highlight),
 					editorTheme,
 					errorField,
-					cmPlaceholder("Write SQL here. Ctrl+Enter runs the statement under the cursor; Ctrl+Shift+Enter runs the script."),
 					EditorView.contentAttributes.of({ "aria-label": label }),
 					EditorView.updateListener.of((u) => {
 						if (u.docChanged) onchange?.(u.state.doc.toString());

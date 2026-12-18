@@ -49,6 +49,7 @@
 	import { explorer, RELATION_KINDS, REDIS_KINDS } from "../state/explorer.svelte";
 	import { canDrop, hasDdl, schemaWord, templateKinds } from "../sql/ddl";
 	import { qualified, quoteIdent } from "../sql/ident";
+	import { collectionRef } from "../sql/mongo";
 
 	interface Props {
 		oninsert?: (text: string) => void;
@@ -70,6 +71,10 @@
 		const { profile: p, schema: s, obj: o } = t;
 		const bare = o.name.replace(/\(.*\)$/, "");
 		const current = explorer.tree(p.id)?.currentSchema;
+		if (p.engine === "mongodb") {
+			oninsert?.(collectionRef(s.name, o.name, current ?? ""));
+			return;
+		}
 		oninsert?.(p.engine === "redis" ? o.name : s.name === current ? quoteIdent(bare, p.engine) : qualified(s.name, bare, p.engine));
 	}
 </script>
@@ -109,7 +114,7 @@
 					Connect
 				</DropdownMenuItem>
 			{/if}
-			{#if e !== "sqlite" && e !== "redis"}
+			{#if e !== "sqlite" && e !== "redis" && e !== "mongodb"}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onclick={() => go(() => act.createSchema(p))}>
 					{#snippet icon()}<FolderTree size={15} />{/snippet}
@@ -136,7 +141,7 @@
 			{#if e !== "redis"}
 				<DropdownMenuItem onclick={() => transfer.chooseSqlFile(p, null)}>
 					{#snippet icon()}<FileUp size={15} />{/snippet}
-					Run SQL file…
+					{e === "mongodb" ? "Run script file…" : "Run SQL file…"}
 				</DropdownMenuItem>
 			{/if}
 			<DropdownMenuSeparator />
@@ -160,7 +165,10 @@
 		{:else if t.type === "schema"}
 			{@const s = t.schema}
 			{@const word = schemaWord(e)}
-			{@const builtIn = (e === "sqlite" && (s.name === "main" || s.name === "temp")) || (e === "cassandra" && SYSTEM_KEYSPACES.has(s.name))}
+			{@const builtIn =
+				(e === "sqlite" && (s.name === "main" || s.name === "temp")) ||
+				(e === "cassandra" && SYSTEM_KEYSPACES.has(s.name)) ||
+				(e === "mongodb" && (s.name === "admin" || s.name === "config" || s.name === "local"))}
 			<DropdownMenuLabel class="lq-menu-label">{s.name}</DropdownMenuLabel>
 			<DropdownMenuItem onclick={() => go(() => act.newQueryIn(p, s))}>
 				{#snippet icon()}<FilePlus2 size={15} />{/snippet}
@@ -170,7 +178,30 @@
 				{#snippet icon()}<RefreshCw size={15} />{/snippet}
 				Refresh
 			</DropdownMenuItem>
-			{#if e !== "redis"}
+			{#if e === "mongodb"}
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onclick={() => act.createCollection(p, s)}>
+					{#snippet icon()}<TableProperties size={15} />{/snippet}
+					Create collection…
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => go(() => act.template(p, s, "view"))}>
+					{#snippet icon()}<Eye size={15} />{/snippet}
+					New view
+				</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onclick={() => transfer.openExport(p, s.name, null)}>
+					{#snippet icon()}<Download size={15} />{/snippet}
+					Export…
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => transfer.chooseImport(p, s.name, null)}>
+					{#snippet icon()}<Upload size={15} />{/snippet}
+					Import file as a new collection…
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => transfer.chooseSqlFile(p, s.name)}>
+					{#snippet icon()}<FileUp size={15} />{/snippet}
+					Run script file…
+				</DropdownMenuItem>
+			{:else if e !== "redis"}
 				<DropdownMenuSeparator />
 				<DropdownMenuItem onclick={() => act.createTable(p, s)}>
 					{#snippet icon()}<TableProperties size={15} />{/snippet}
@@ -230,7 +261,83 @@
 			{@const table = o.kind === "table"}
 			{@const cql = e === "cassandra"}
 			<DropdownMenuLabel class="lq-menu-label">{o.name}</DropdownMenuLabel>
-			{#if REDIS_KINDS.has(o.kind)}
+			{#if e === "mongodb"}
+				{@const collection = o.kind === "collection"}
+				<DropdownMenuItem onclick={() => go(() => act.preview(p, s, o))}>
+					{#snippet icon()}<Play size={15} />{/snippet}
+					Find first 200 documents
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => go(() => act.mongoCommand(p, s, o, "count"))}>
+					{#snippet icon()}<Sigma size={15} />{/snippet}
+					Count documents
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => go(() => act.showDdl(p, s, o))}>
+					{#snippet icon()}<FileCode size={15} />{/snippet}
+					{collection ? "Show creation commands" : "Show view definition"}
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => transfer.openExport(p, s.name, { name: o.name, kind: o.kind })}>
+					{#snippet icon()}<Download size={15} />{/snippet}
+					Export…
+				</DropdownMenuItem>
+				{#if collection}
+					<DropdownMenuItem onclick={() => transfer.chooseImport(p, s.name, o.name)}>
+						{#snippet icon()}<Upload size={15} />{/snippet}
+						Import data…
+					</DropdownMenuItem>
+				{/if}
+				<DropdownMenuSub>
+					{#snippet trigger()}
+						<DropdownMenuSubTrigger>
+							{#snippet icon()}<CodeXml size={15} />{/snippet}
+							Generate command
+						</DropdownMenuSubTrigger>
+					{/snippet}
+					<DropdownMenuItem onclick={() => go(() => act.mongoCommand(p, s, o, "find"))}>find</DropdownMenuItem>
+					{#if collection}
+						<DropdownMenuItem onclick={() => go(() => act.mongoCommand(p, s, o, "insert"))}>insertOne</DropdownMenuItem>
+						<DropdownMenuItem onclick={() => go(() => act.mongoCommand(p, s, o, "update"))}>updateOne</DropdownMenuItem>
+						<DropdownMenuItem onclick={() => go(() => act.mongoCommand(p, s, o, "delete"))}>deleteOne</DropdownMenuItem>
+						<DropdownMenuSeparator />
+						<DropdownMenuItem onclick={() => go(() => act.mongoCommand(p, s, o, "index"))}>
+							{#snippet icon()}<ListPlus size={15} />{/snippet}
+							createIndex
+						</DropdownMenuItem>
+					{/if}
+				</DropdownMenuSub>
+				{#if collection}
+					<DropdownMenuSeparator />
+					<DropdownMenuItem onclick={() => act.renameCollection(p, s, o)}>
+						{#snippet icon()}<TextCursorInput size={15} />{/snippet}
+						Rename…
+					</DropdownMenuItem>
+					<DropdownMenuItem onclick={() => act.duplicateCollection(p, s, o)}>
+						{#snippet icon()}<CopyPlus size={15} />{/snippet}
+						Duplicate…
+					</DropdownMenuItem>
+					<DropdownMenuItem onclick={() => act.emptyCollection(p, s, o)}>
+						{#snippet icon()}<Eraser size={15} />{/snippet}
+						Empty collection…
+					</DropdownMenuItem>
+				{/if}
+				<DropdownMenuSeparator />
+				<DropdownMenuItem onclick={() => insertName(t)}>
+					{#snippet icon()}<CodeXml size={15} />{/snippet}
+					Insert into editor
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => act.copyName(p, s, o.name, false)}>
+					{#snippet icon()}<ClipboardCopy size={15} />{/snippet}
+					Copy name
+				</DropdownMenuItem>
+				<DropdownMenuItem onclick={() => act.copyColumns(p, s, o)}>
+					{#snippet icon()}<Columns3 size={15} />{/snippet}
+					Copy field list
+				</DropdownMenuItem>
+				<DropdownMenuSeparator />
+				<DropdownMenuItem variant="destructive" onclick={() => act.dropCollection(p, s, o)}>
+					{#snippet icon()}<Trash2 size={15} />{/snippet}
+					Drop {collection ? "collection" : "view"}…
+				</DropdownMenuItem>
+			{:else if REDIS_KINDS.has(o.kind)}
 				<DropdownMenuItem onclick={() => go(() => act.preview(p, s, o))}>
 					{#snippet icon()}<Play size={15} />{/snippet}
 					Show value

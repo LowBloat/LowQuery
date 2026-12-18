@@ -42,10 +42,56 @@ export function formatValue(v: string, kind: ValueKind): string {
 		try {
 			return JSON.stringify(JSON.parse(v), null, 2);
 		} catch {
-			return v;
+			// MongoDB documents use shell literals (ObjectId("..."), ISODate("...")).
+			return /^\s*[[{]/.test(v) ? indentLiteral(v) : v;
 		}
 	}
 	return v;
+}
+
+/**
+ * Indents a JavaScript object or array literal like JSON.stringify(_, null, 2),
+ * keeping strings and calls such as ObjectId("...") as they are.
+ */
+export function indentLiteral(v: string): string {
+	let out = "";
+	let depth = 0;
+	let parens = 0;
+	const nl = () => "\n" + "  ".repeat(depth);
+	for (let i = 0; i < v.length; i++) {
+		const c = v[i];
+		if (c === '"' || c === "'") {
+			let j = i + 1;
+			while (j < v.length && v[j] !== c) j += v[j] === "\\" ? 2 : 1;
+			out += v.slice(i, j + 1);
+			i = j;
+		} else if (c === "(" || c === ")") {
+			parens += c === "(" ? 1 : -1;
+			out += c;
+		} else if (parens > 0) {
+			out += c;
+		} else if (c === "{" || c === "[") {
+			const close = c === "{" ? "}" : "]";
+			let j = i + 1;
+			while (v[j] === " ") j++;
+			if (v[j] === close) {
+				out += c + close;
+				i = j;
+			} else {
+				depth++;
+				out += c + nl();
+			}
+		} else if (c === "}" || c === "]") {
+			depth = Math.max(0, depth - 1);
+			out += nl() + c;
+		} else if (c === ",") {
+			out += "," + nl();
+			while (v[i + 1] === " ") i++;
+		} else {
+			out += c;
+		}
+	}
+	return out;
 }
 
 export function download(filename: string, content: string, type: string) {

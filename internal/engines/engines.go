@@ -7,6 +7,7 @@ import (
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
 	"github.com/LowBloat/LowQuery/internal/drivers/cassandra"
+	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/drivers/mysql"
 	"github.com/LowBloat/LowQuery/internal/drivers/oracle"
 	"github.com/LowBloat/LowQuery/internal/drivers/postgres"
@@ -35,6 +36,8 @@ func Open(ctx context.Context, p model.ConnectionProfile, password *string) (dri
 		return wrap(redis.Connect(ctx, p, password))
 	case model.Cassandra:
 		return wrap(cassandra.Connect(ctx, p, password))
+	case model.MongoDB:
+		return wrap(mongodb.Connect(ctx, p, password))
 	}
 	return nil, apperr.Newf(apperr.Invalid, "This build of LowQuery does not connect to %s yet.", p.Engine)
 }

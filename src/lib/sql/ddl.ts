@@ -9,6 +9,7 @@
  */
 import type { Engine, InferredType } from "../api";
 import { qualified, quoteIdent, redisArg } from "./ident";
+import { viewTemplate } from "./mongo";
 
 /** A column in the table designer. */
 export interface ColumnSpec {
@@ -115,6 +116,7 @@ export function columnDef(c: ColumnSpec, engine: Engine, inlinePk = false): stri
 			if (def) parts.push(`DEFAULT ${def}`);
 			break;
 		case "redis":
+		case "mongodb":
 		case "cassandra":
 			// CQL columns carry no NOT NULL, DEFAULT or identity clause.
 			break;
@@ -305,6 +307,7 @@ export function alterTableSql(
 				if (nullChanged || defaultChanged) warnings.push(`Cassandra has no NOT NULL or DEFAULT for ${name}.`);
 				break;
 			case "redis":
+			case "mongodb":
 				break;
 		}
 	}
@@ -415,6 +418,7 @@ export function duplicateTableSql(schema: string, table: string, newName: string
 				warnings: ["Only columns are copied: keys, constraints and defaults are not."],
 			};
 		case "redis":
+		case "mongodb":
 		case "cassandra":
 			return { statements: [], warnings: [] };
 	}
@@ -428,6 +432,7 @@ export function truncateSql(schema: string, table: string, engine: Engine): stri
 /** Kinds with a DROP statement (and a cascade option where `cascade` is set). */
 export function canDrop(kind: string, engine: Engine): boolean {
 	if (engine === "redis") return false;
+	if (engine === "mongodb") return kind === "collection" || kind === "view";
 	if (engine === "sqlite") return kind === "table" || kind === "view";
 	if (engine === "cassandra") return ["table", "matview", "type", "function", "aggregate", "index"].includes(kind);
 	return ["table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym"].includes(kind);
@@ -480,6 +485,7 @@ export function refreshMatviewSql(schema: string, name: string, engine: Engine):
 /** What the second level of the tree is called for this engine. */
 export function schemaWord(engine: Engine): string {
 	if (engine === "cassandra") return "keyspace";
+	if (engine === "mongodb") return "database";
 	return isMysql(engine) || engine === "redis" || engine === "sqlite" ? "database" : "schema";
 }
 
@@ -533,6 +539,8 @@ export function dropSchemaSql(name: string, engine: Engine, cascade = false): st
 			return ["FLUSHDB"];
 		case "cassandra":
 			return [`DROP KEYSPACE ${n}`];
+		case "mongodb":
+			return [`db.getSiblingDB(${JSON.stringify(name)}).dropDatabase()`];
 	}
 }
 
@@ -551,6 +559,8 @@ export function useSchemaSql(name: string, engine: Engine): string | null {
 			return `SELECT ${name.replace(/^db/, "")}`;
 		case "cassandra":
 			return `USE ${n}`;
+		case "mongodb":
+			return `use ${name}`;
 		default:
 			return null;
 	}
@@ -573,6 +583,8 @@ export function sessionsSql(engine: Engine): string | null {
 		case "cassandra":
 			// Cassandra 4.0 and later.
 			return "SELECT * FROM system_views.clients";
+		case "mongodb":
+			return "db.currentOp()";
 		default:
 			return null;
 	}
@@ -640,6 +652,7 @@ function cqlTemplate(kind: TemplateKind, name: (n: string) => string): string {
 export function objectTemplate(kind: TemplateKind, schema: string, engine: Engine): string {
 	const name = (n: string) => target(schema, foldName(n, engine), engine);
 	if (engine === "cassandra") return cqlTemplate(kind, name);
+	if (engine === "mongodb") return kind === "view" ? viewTemplate(schema, schema) : "";
 	switch (kind) {
 		case "type":
 		case "aggregate":
@@ -696,6 +709,8 @@ export function hasDdl(kind: string, engine: Engine): boolean {
 			return false;
 		case "cassandra":
 			return ["table", "matview", "type", "function", "aggregate", "index"].includes(kind);
+		case "mongodb":
+			return kind === "collection" || kind === "view";
 	}
 }
 
@@ -713,6 +728,8 @@ export function templateKinds(engine: Engine): TemplateKind[] {
 			return ["view"];
 		case "cassandra":
 			return ["type", "function", "aggregate", "view"];
+		case "mongodb":
+			return ["view"];
 		case "redis":
 			return [];
 	}
@@ -722,11 +739,11 @@ type FixedKind = Exclude<InferredType, "text">;
 
 /** Column types for values found in an imported file, per engine. */
 const IMPORT_TYPES: Record<FixedKind, Record<Engine, string>> = {
-	integer: { postgres: "bigint", oracle: "NUMBER(19)", mysql: "BIGINT", mariadb: "BIGINT", sqlserver: "bigint", sqlite: "INTEGER", redis: "", cassandra: "bigint" },
-	decimal: { postgres: "numeric", oracle: "NUMBER", mysql: "DECIMAL(28,8)", mariadb: "DECIMAL(28,8)", sqlserver: "decimal(28,8)", sqlite: "NUMERIC", redis: "", cassandra: "decimal" },
-	boolean: { postgres: "boolean", oracle: "NUMBER(1)", mysql: "TINYINT(1)", mariadb: "TINYINT(1)", sqlserver: "bit", sqlite: "INTEGER", redis: "", cassandra: "boolean" },
-	date: { postgres: "date", oracle: "DATE", mysql: "DATE", mariadb: "DATE", sqlserver: "date", sqlite: "TEXT", redis: "", cassandra: "date" },
-	timestamp: { postgres: "timestamp", oracle: "TIMESTAMP", mysql: "DATETIME(6)", mariadb: "DATETIME(6)", sqlserver: "datetime2", sqlite: "TEXT", redis: "", cassandra: "timestamp" },
+	integer: { postgres: "bigint", oracle: "NUMBER(19)", mysql: "BIGINT", mariadb: "BIGINT", sqlserver: "bigint", sqlite: "INTEGER", redis: "", cassandra: "bigint", mongodb: "" },
+	decimal: { postgres: "numeric", oracle: "NUMBER", mysql: "DECIMAL(28,8)", mariadb: "DECIMAL(28,8)", sqlserver: "decimal(28,8)", sqlite: "NUMERIC", redis: "", cassandra: "decimal", mongodb: "" },
+	boolean: { postgres: "boolean", oracle: "NUMBER(1)", mysql: "TINYINT(1)", mariadb: "TINYINT(1)", sqlserver: "bit", sqlite: "INTEGER", redis: "", cassandra: "boolean", mongodb: "" },
+	date: { postgres: "date", oracle: "DATE", mysql: "DATE", mariadb: "DATE", sqlserver: "date", sqlite: "TEXT", redis: "", cassandra: "date", mongodb: "" },
+	timestamp: { postgres: "timestamp", oracle: "TIMESTAMP", mysql: "DATETIME(6)", mariadb: "DATETIME(6)", sqlserver: "datetime2", sqlite: "TEXT", redis: "", cassandra: "timestamp", mongodb: "" },
 };
 
 /** Column type for a kind of value found in an imported file; text gets room to grow. */
@@ -737,6 +754,8 @@ export function typeFor(kind: InferredType, maxLength: number, engine: Engine): 
 		case "postgres":
 		case "cassandra":
 			return "text";
+		case "mongodb":
+			return "";
 		case "sqlite":
 			return "TEXT";
 		case "oracle":
@@ -769,6 +788,7 @@ export function redisKeySql(action: "delete" | "rename" | "expire" | "persist", 
 /** Statements as an editor script, terminated the way the editor splits them. */
 export function toScript(statements: string[], engine: Engine): string {
 	if (engine === "redis") return statements.join("\n");
+	if (engine === "mongodb") return statements.join("\n\n");
 	return statements
 		.map((s) => {
 			if (engine === "oracle" && /^(BEGIN|DECLARE)\b/i.test(s)) return `${s}\n/`;

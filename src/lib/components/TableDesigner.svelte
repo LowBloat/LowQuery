@@ -17,6 +17,7 @@
 		sqlserver: ["int", "bigint", "smallint", "bit", "decimal(12,2)", "float", "nvarchar(255)", "nvarchar(max)", "varchar(255)", "nchar(1)", "date", "datetime2(3)", "datetimeoffset(3)", "time(0)", "uniqueidentifier", "varbinary(max)"],
 		sqlite: ["INTEGER", "REAL", "NUMERIC", "TEXT", "BLOB"],
 		redis: [],
+		mongodb: [],
 		cassandra: ["text", "int", "bigint", "smallint", "tinyint", "varint", "decimal", "float", "double", "boolean", "uuid", "timeuuid", "timestamp", "date", "time", "duration", "blob", "inet", "counter", "list<text>", "set<text>", "map<text, int>", "vector<float, 3>"],
 	};
 	const DEFAULT_TYPE: Record<Engine, string> = {
@@ -27,6 +28,7 @@
 		sqlserver: "nvarchar(255)",
 		sqlite: "TEXT",
 		redis: "",
+		mongodb: "",
 		cassandra: "text",
 	};
 	const ID_TYPE: Record<Engine, string> = {
@@ -37,6 +39,7 @@
 		sqlserver: "bigint",
 		sqlite: "INTEGER",
 		redis: "",
+		mongodb: "",
 		cassandra: "uuid",
 	};
 

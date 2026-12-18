@@ -5,6 +5,7 @@ import { engineInfo } from "../engines";
 import { connectionSummary } from "../summary";
 import * as ddl from "../sql/ddl";
 import { previewQuery, qualified, quoteIdent, redisArg, redisPreview } from "../sql/ident";
+import * as mongo from "../sql/mongo";
 import { explorer, type ObjectNode, type SchemaNode } from "./explorer.svelte";
 import { workspace } from "./workspace.svelte";
 
@@ -65,6 +66,7 @@ const KIND_NAME: Record<string, string> = {
 	synonym: "synonym",
 	aggregate: "aggregate",
 	index: "index",
+	collection: "collection",
 };
 
 /** "table", "materialized view"... and "key" for Redis keys. */
@@ -260,6 +262,10 @@ class Actions {
 	}
 
 	template(p: ConnectionProfile, s: SchemaNode, kind: ddl.TemplateKind) {
+		if (p.engine === "mongodb") {
+			workspace.openScript(p.id, `New ${kind}`, mongo.viewTemplate(s.name, this.mongoHome(p)));
+			return;
+		}
 		workspace.openScript(p.id, `New ${kind}`, ddl.objectTemplate(kind, s.name, p.engine));
 	}
 
@@ -327,6 +333,8 @@ class Actions {
 			const db = `db${p.database.trim() || "0"}`;
 			workspace.openQuery(p.id, s.name === db ? command : `SELECT ${s.name.replace(/^db/, "")}
 ${command}`);
+		} else if (p.engine === "mongodb") {
+			workspace.openQuery(p.id, mongo.findCommand(this.mongoRef(p, s, o.name)));
 		} else {
 			workspace.openQuery(p.id, previewQuery(s.name, o.name, p.engine));
 		}
@@ -472,7 +480,14 @@ ${command}`);
 
 	copyName(p: ConnectionProfile, s: SchemaNode | null, name: string, full: boolean) {
 		const bare = name.replace(/\(.*\)$/, "");
-		const text = p.engine === "redis" ? name : full && s ? qualified(s.name, bare, p.engine) : quoteIdent(bare, p.engine);
+		const text =
+			p.engine === "redis" || (p.engine === "mongodb" && !full)
+				? name
+				: p.engine === "mongodb" && s
+					? this.mongoRef(p, s, name)
+					: full && s
+						? qualified(s.name, bare, p.engine)
+						: quoteIdent(bare, p.engine);
 		return this.copy(text, "Name");
 	}
 
@@ -483,6 +498,117 @@ ${command}`);
 		} catch (e) {
 			toast.error(errorText(asAppError(e)));
 		}
+	}
+
+	// ---- MongoDB collections ------------------------------------------------
+
+	/** The database a new tab's session starts in. */
+	private mongoHome(p: ConnectionProfile): string {
+		return p.database.trim() || explorer.tree(p.id)?.currentSchema || "test";
+	}
+
+	/** How a new tab names a collection (short in its own database). */
+	mongoRef(p: ConnectionProfile, s: SchemaNode, name: string): string {
+		return mongo.collectionRef(s.name, name, this.mongoHome(p));
+	}
+
+	/** How the tree's session names it (it may have run `use`). */
+	private mongoTreeRef(p: ConnectionProfile, s: SchemaNode, name: string): string {
+		return mongo.collectionRef(s.name, name, explorer.tree(p.id)?.currentSchema ?? "");
+	}
+
+	async mongoCommand(p: ConnectionProfile, s: SchemaNode, o: ObjectNode, what: "find" | "insert" | "update" | "delete" | "index" | "count") {
+		const ref = this.mongoRef(p, s, o.name);
+		if (what === "count") {
+			workspace.openQuery(p.id, mongo.countCommand(ref));
+			return;
+		}
+		if (what === "delete") {
+			workspace.openScript(p.id, `deleteOne ${o.name}`, mongo.deleteCommand(ref));
+			return;
+		}
+		const fields = await explorer.columns(p, s, o).catch(() => []);
+		const text = {
+			find: () => mongo.findCommand(ref, fields),
+			insert: () => mongo.insertCommand(ref, fields),
+			update: () => mongo.updateCommand(ref, fields),
+			index: () => mongo.createIndexCommand(ref, fields.find((f) => f.name !== "_id")?.name ?? "field"),
+		}[what]();
+		workspace.openScript(p.id, `${what} ${o.name}`, text);
+	}
+
+	createCollection(p: ConnectionProfile, s: SchemaNode) {
+		const home = explorer.tree(p.id)?.currentSchema ?? "";
+		this.ask({
+			title: `Create collection in ${s.name}`,
+			profile: p,
+			confirmLabel: "Create",
+			input: { label: "Name", value: "", placeholder: "new_collection" },
+			build: ({ input }) => (input.trim() ? plan([mongo.createCollectionCommand(s.name, input.trim(), home)]) : plan([], ["Type a name for the collection."])),
+			success: ({ input }) => `Collection ${input.trim()} created`,
+			after: () => explorer.refreshSchema(p.id, s.name),
+		});
+	}
+
+	renameCollection(p: ConnectionProfile, s: SchemaNode, o: ObjectNode) {
+		this.ask({
+			title: `Rename collection ${o.name}`,
+			profile: p,
+			confirmLabel: "Rename",
+			input: { label: "New name", value: o.name },
+			build: ({ input }) => {
+				const name = input.trim();
+				return !name || name === o.name ? plan([], ["Type a new name."]) : plan([mongo.renameCommand(this.mongoTreeRef(p, s, o.name), name)]);
+			},
+			success: ({ input }) => `Collection renamed to ${input.trim()}`,
+			after: () => explorer.refreshSchema(p.id, s.name),
+		});
+	}
+
+	duplicateCollection(p: ConnectionProfile, s: SchemaNode, o: ObjectNode) {
+		const home = explorer.tree(p.id)?.currentSchema ?? "";
+		this.ask({
+			title: `Duplicate collection ${o.name}`,
+			description: "The documents are copied with $out; indexes and validation rules are not.",
+			profile: p,
+			confirmLabel: "Duplicate",
+			input: { label: "Name of the copy", value: `${o.name}_copy` },
+			options: [{ id: "data", label: "Copy the documents too", checked: true }],
+			build: ({ input, options }) => {
+				const name = input.trim();
+				if (!name || name === o.name) return plan([], ["Type a name for the copy."]);
+				return plan([mongo.duplicateCommand(s.name, this.mongoTreeRef(p, s, o.name), name, options.data, home)]);
+			},
+			success: ({ input }) => `Collection ${input.trim()} created`,
+			after: () => explorer.refreshSchema(p.id, s.name),
+		});
+	}
+
+	emptyCollection(p: ConnectionProfile, s: SchemaNode, o: ObjectNode) {
+		this.ask({
+			title: `Empty collection ${o.name}?`,
+			description: "Deletes every document; the collection keeps its indexes and options. It cannot be undone.",
+			profile: p,
+			confirmLabel: "Empty collection",
+			destructive: true,
+			build: () => plan([mongo.emptyCommand(this.mongoTreeRef(p, s, o.name))]),
+			success: () => `Collection ${o.name} emptied`,
+		});
+	}
+
+	dropCollection(p: ConnectionProfile, s: SchemaNode, o: ObjectNode) {
+		const kind = o.kind === "view" ? "view" : "collection";
+		this.ask({
+			title: `Drop ${kind} ${o.name}?`,
+			description: kind === "view" ? "The view is dropped; its source collection is not changed." : "The collection, its documents and indexes are lost. It cannot be undone.",
+			profile: p,
+			confirmLabel: "Drop",
+			destructive: true,
+			typeToConfirm: kind === "collection" ? o.name : undefined,
+			build: () => plan([mongo.dropCommand(this.mongoTreeRef(p, s, o.name))]),
+			success: () => `${cap(kind)} ${o.name} dropped`,
+			after: () => explorer.refreshSchema(p.id, s.name),
+		});
 	}
 
 	// ---- Redis keys --------------------------------------------------------

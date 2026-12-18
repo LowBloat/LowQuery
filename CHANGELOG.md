@@ -4,6 +4,22 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-18
+
+### Added
+- **MongoDB.** Connect to MongoDB 4.0 and later through the official Go driver: one server, a replica set (`host1:27017,host2:27017`) or a `mongodb://` / `mongodb+srv://` connection string (Atlas), with user, password in the system keychain, authentication database and TLS.
+  - **mongosh commands in the editor:** `show dbs`, `show collections`, `use shop`, `db.orders.find({...}).sort({...}).limit(n)`, `aggregate([...])`, `countDocuments`, `distinct`, `insertOne`/`insertMany`, `updateOne`/`updateMany`, `replaceOne`, `deleteOne`/`deleteMany`, `findOneAndUpdate`, `createIndex`, `explain()`, `db.runCommand({...})` and more. Arguments are JavaScript literals with `ObjectId`, `ISODate`, `NumberLong`, `NumberDecimal`, `UUID`, regular expressions and Extended JSON. A mistake is underlined where it is.
+  - **Documents as rows:** a column per field with the BSON types seen; longs and decimals keep every digit, dates are ISO 8601, nested documents and arrays are mongosh literals that can be pasted back. The row limit is applied by the server.
+  - **Edit documents in the grid** when a `find` includes `_id`: values go back with their column's type, in a transaction on replica sets.
+  - **Schema browser:** databases, collections, views and the fields of a sample of documents; find, count, generate `find`/`insertOne`/`updateOne`/`deleteOne`/`createIndex`, show the creation commands, rename, duplicate, empty and drop collections, create collections and views, drop databases.
+  - **Export and import:** a mongosh script that recreates collections, indexes, views and documents, Extended JSON that keeps every type, or CSV; import JSON documents as they are and CSV rows as typed documents.
+  - **AI agents (MCP):** read-only connections accept only commands that read (`find`, `aggregate` without `$out`/`$merge`, `countDocuments`, `distinct`...); collection search, sampled fields and `explain` plans.
+  - Highlighting and completion for collections, methods, operators and constructors.
+
+### Security
+- Built with Go 1.26.12 and `golang.org/x/net` 0.64.0, which fix excessive CPU use in IDNA processing and in forwarded trailers, and HTTP/2 connections pooled under the wrong proxy authority (GO-2026-7049, GO-2026-7051, GO-2026-7052).
+- The development server moves to Vite 8.3.7 (GHSA-p4f5-76q4-ffq7). The released app does not include it.
+
 ## [0.6.2] - 2026-12-16
 
 ### Changed
@@ -227,7 +243,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/LowBloat/LowQuery/compare/v0.5.7...v0.6.0

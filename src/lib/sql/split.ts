@@ -4,9 +4,10 @@
  * Oracle q-quoting and PL/SQL blocks ended by `/`, MySQL `DELIMITER`,
  * SQL Server `GO` batches and BEGIN...END blocks, SQLite trigger bodies, and
  * Cassandra `BEGIN BATCH ... APPLY BATCH`, `$$` strings and `//` comments.
+ * MongoDB commands are mongosh lines (see splitMongo).
  */
 
-export type Dialect = "postgres" | "oracle" | "mysql" | "sqlserver" | "sqlite" | "redis" | "cassandra";
+export type Dialect = "postgres" | "oracle" | "mysql" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb";
 
 export interface SqlStatement {
 	/** Statement text, without the terminator (`;`, `/`, `GO` or a custom delimiter). */
@@ -125,12 +126,107 @@ function splitLines(text: string): SqlStatement[] {
 	return out;
 }
 
+/** Characters after which a `/` starts a regular expression, not a division. */
+const REGEX_AFTER = new Set(["", "(", ",", ":", "[", "=", "!", "&", "|", "?", "{", "}", ";"]);
+
+/**
+ * MongoDB: mongosh commands. A command ends at `;` or at the end of a line,
+ * unless brackets are still open or the next line goes on with `.method()`.
+ * Strings, regular expressions and `//` and `/* *\/` comments are skipped.
+ */
+export function splitMongo(text: string): SqlStatement[] {
+	const out: SqlStatement[] = [];
+	const n = text.length;
+	let depth = 0;
+	let start = -1;
+	let last = -1; // end (exclusive) of the last significant character
+	let prev = ""; // last significant character, for regular expressions
+	const finish = (until: number) => {
+		if (start >= 0) out.push({ text: text.slice(start, last), start, end: last, until });
+		start = -1;
+		prev = "";
+	};
+	const significant = (from: number, to: number) => {
+		if (start < 0) start = from;
+		last = to;
+		prev = text[to - 1];
+	};
+	let i = 0;
+	while (i < n) {
+		const c = text[i];
+		const next = text[i + 1];
+		if (c === "/" && next === "/") {
+			while (i < n && text[i] !== "\n") i++;
+			continue;
+		}
+		if (c === "/" && next === "*") {
+			const close = text.indexOf("*/", i + 2);
+			i = close < 0 ? n : close + 2;
+			continue;
+		}
+		if (c === '"' || c === "'" || c === "`") {
+			const from = i;
+			i++;
+			while (i < n && text[i] !== c && (c === "`" || text[i] !== "\n")) i += text[i] === "\\" ? 2 : 1;
+			i = Math.min(i + 1, n);
+			significant(from, i);
+			continue;
+		}
+		if (c === "/" && REGEX_AFTER.has(prev)) {
+			const from = i;
+			let inClass = false;
+			i++;
+			while (i < n && text[i] !== "\n") {
+				const r = text[i];
+				if (r === "\\") i++;
+				else if (r === "[") inClass = true;
+				else if (r === "]") inClass = false;
+				else if (r === "/" && !inClass) break;
+				i++;
+			}
+			i++;
+			while (i < n && /[a-z]/.test(text[i])) i++;
+			significant(from, Math.min(i, n));
+			continue;
+		}
+		if (c === ";" && depth === 0) {
+			finish(i + 1);
+			i++;
+			continue;
+		}
+		if (c === "\n" && depth === 0 && start >= 0) {
+			// The command goes on when the next significant text is `.method`.
+			let j = i + 1;
+			for (;;) {
+				while (j < n && /\s/.test(text[j])) j++;
+				if (text[j] === "/" && text[j + 1] === "/") {
+					while (j < n && text[j] !== "\n") j++;
+				} else break;
+			}
+			if (text[j] !== ".") finish(i);
+			i++;
+			continue;
+		}
+		if (/\s/.test(c)) {
+			i++;
+			continue;
+		}
+		if (c === "(" || c === "[" || c === "{") depth++;
+		else if (c === ")" || c === "]" || c === "}") depth = Math.max(0, depth - 1);
+		significant(i, i + 1);
+		i++;
+	}
+	finish(n);
+	return out;
+}
+
 export function splitStatements(
 	sql: string,
 	dialect: Dialect,
 	options: SplitOptions = {},
 ): SqlStatement[] {
 	if (dialect === "redis") return splitLines(sql);
+	if (dialect === "mongodb") return splitMongo(sql);
 	const out: SqlStatement[] = [];
 	const n = sql.length;
 	let stmtStart = -1; // first significant character of the current statement

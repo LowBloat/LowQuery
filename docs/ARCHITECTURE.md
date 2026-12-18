@@ -39,6 +39,7 @@ LowQuery is a Go desktop app built on Wails v3. The interface is Svelte 5 with t
 | `drivers/sqlite/` | SQLite session on `ncruces/go-sqlite3` (SQLite compiled to Wasm and translated to Go, no cgo) |
 | `drivers/redis/` | Redis and Valkey session on `go-redis` |
 | `drivers/cassandra/` | Apache Cassandra session on `gocql` (`apache/cassandra-gocql-driver/v2`) |
+| `drivers/mongodb/` | MongoDB session on the official Go driver (`go.mongodb.org/mongo-driver/v2`): `shell.go` reads mongosh commands, `literal.go` their values, `run.go` turns them into server commands, `format.go` writes BSON as text, `edit.go` saves grid edits |
 | `drivers/fixtures/` | Runs the SQL the interface writes (grid sort and filter, tree actions) against each real database |
 | `mcp/` | `lowquery mcp`: MCP server over stdio for AI agents (`server.go` protocol and sessions, `tools.go`, `guard.go` statement checks, `catalog.go` search/foreign keys/plans per engine, `audit.go` activity log); see [AI.md](AI.md) |
 | `transfer/` | Export to SQL, CSV and JSON and import from CSV and JSON (`export.go`, `import.go`, `sql.go` literals, `catalog.go` generated and identity columns, foreign key order) |
@@ -113,6 +114,18 @@ Driver tests against real servers live next to each driver (`integration_test.go
 - The schema browser reads `system_schema` (and `system_virtual_schema` for the virtual keyspaces of 4.0+): keyspaces are the schemas; tables, materialized views, types, functions and aggregates (named `name(argument types)`, since CQL allows overloads) and indexes are the objects. `DESCRIBE` is a cqlsh command, not part of the protocol, so `object_ddl` builds the `CREATE` statements from the catalog.
 - Imports run one `INSERT` per row without a transaction (multi-partition batches are an anti-pattern in Cassandra), so a failed import leaves the rows already written.
 
+### MongoDB
+
+- MongoDB is not SQL: the editor takes mongosh commands (`show dbs`, `use shop`, `db.orders.find({...}).sort({...}).limit(n)`, `aggregate`, `insertOne`, `updateMany`, `findOneAndUpdate`, `createIndex`, `db.runCommand({...})`...). `shell.go` parses the call chain and `literal.go` the arguments: JavaScript object literals with the shell's constructors (`ObjectId`, `ISODate`, `NumberLong`, `NumberDecimal`, `UUID`, `BinData`, `Timestamp`, regular expressions) and Extended JSON wrappers (`{"$oid": ...}`). There is no JavaScript engine: variables, functions and loops are refused with a message.
+- Every method becomes the server command it stands for (`find`, `aggregate`, `insert`, `update`, `delete`, `findAndModify`, `createIndexes`...) and runs through `RunCommand`, so options reach the server as written. Integers that fit 32 bits are ints and larger ones longs, so values keep their exact type (mongosh would round large ones to doubles).
+- Row limits are applied by the server: `find` gets `limit` = the row limit + 1 (or the user's smaller limit), `aggregate` a final `$limit` stage unless it ends with `$out` or `$merge`.
+- Documents become rows with a column per top-level field, in the order fields first appear (`_id` first); the column type lists the BSON types seen (`int|string`). Top-level numbers, strings and dates are shown bare (dates in ISO 8601 UTC); nested documents, arrays, longs (`NumberLong`), decimals (`NumberDecimal`) and `ObjectId`s are mongosh literals, so a cell can be pasted into a command. A command's reply is shown as field/value rows.
+- One host connects directly to it, like mongosh; several hosts or a connection string use the driver's topology discovery. TLS `prefer` first tries a TLS handshake and falls back to plain TCP.
+- There are no transactions in the editor (the controls are hidden). Grid edits run in a transaction on replica sets and sharded clusters; a standalone server has none, so they run one by one and the error says how many were saved.
+- Cancel cancels the call's context: the driver closes the connection, and the server stops the operation when it sees the client gone.
+- The tree lists databases as schemas and collections and views as objects (system collections left out); a collection's columns are the fields of its first 100 documents. `object_ddl` writes `db.createCollection(...)` with the collection's options and its `createIndex` commands, or `db.createView(...)`.
+- Export writes a mongosh script (`.js`: collections, indexes, views, `insertMany` with every document), Extended JSON (relaxed like `mongoexport`, but longs keep `$numberLong` so they come back as longs) or CSV with a column per field. Import inserts JSON documents as they are and CSV rows as documents typed by their values, in batches of 500 without a transaction.
+
 ## Interface side (`src`)
 
 | Path | Responsibility |
@@ -150,6 +163,7 @@ Driver tests against real servers live next to each driver (`integration_test.go
 | SQL Server | `OBJECT_DEFINITION` for views, routines and triggers; tables, sequences, synonyms and alias types scripted from `sys.*` views; batches separated by `GO` |
 | SQLite | The statements kept in `sqlite_schema` for the table, its indexes and triggers |
 | Apache Cassandra | `system_schema`: `CREATE TABLE` with its primary key, clustering order and options followed by the table's `CREATE INDEX` statements; materialized views, types, functions, aggregates, indexes and keyspaces |
+| MongoDB | `listCollections` and `listIndexes`: `db.createCollection` with the collection's options (validator, capped, time series...) and its `createIndex` commands; `db.createView` with the view's pipeline |
 
 The statements the menus and the table designer run come from `lib/sql/ddl.ts`. They run one at a time on the tree's session (never a tab's, so an open transaction in a tab is not touched), and every one is shown before it runs. `lib/sql/ddl.fixtures.json` holds them for a fixed scenario per dialect; `internal/drivers/fixtures` runs that scenario on every database in CI, including a round trip of the DDL each driver reads back (drop the object, run its DDL, compare the columns).
 
@@ -177,6 +191,7 @@ A result is editable only when the driver can prove which table row each grid ro
 | SQL Server | `sys.dm_exec_describe_first_result_set` in browse mode, with the keys from `sys.indexes` in the same batch | Several tables or the same table twice, a table in another database, set operators; computed and rowversion columns are not editable |
 | SQLite | Column metadata (`sqlite3_column_table_name`) checked against `EXPLAIN QUERY PLAN`; `rowid` works as the key of a table without one | Compound selects, more than one table scan, results without the key |
 | Apache Cassandra | The table of each result column (the result metadata names it); keys from `system_schema.columns` | Several tables, aliases, counters, materialized views, system tables, results without the whole primary key |
+| MongoDB | A `find` or `findOne` on one collection; documents are matched by `_id` and fields set with `$set`, converted back to the column's BSON type | `aggregate`, views, system collections, projections that compute or reshape fields, results without `_id` |
 
 `apply_changes` receives the target and a list of updates (old key plus new values), deletes and inserts. Each driver builds one statement per change with quoted, schema-qualified names and binds every value, converting the text the grid shows back into the column type the engine's own way (typed binds or explicit conversions that do not depend on session date or number formats). Every UPDATE and DELETE must touch exactly one row. With autocommit on the whole save is one transaction; inside an open transaction it runs behind a savepoint, so a failed save is undone without losing earlier work. After saving, the interface runs the query again to show what the database now holds.
 

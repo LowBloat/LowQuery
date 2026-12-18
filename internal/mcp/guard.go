@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
+	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/drivers/oracle"
 	"github.com/LowBloat/LowQuery/internal/drivers/redis"
 	"github.com/LowBloat/LowQuery/internal/model"
@@ -48,7 +49,7 @@ func dialectOf(engine model.Engine) sqlDialect {
 	case model.Cassandra:
 		return dCassandra
 	}
-	// SQLite; Redis never reaches the SQL lexer.
+	// SQLite; Redis and MongoDB never reach the SQL lexer.
 	return dSqlite
 }
 
@@ -1062,4 +1063,17 @@ func checkRedis(text string, write bool) error {
 		return fmt.Errorf("%s %s is not a read command.", name, sub)
 	}
 	return fmt.Errorf("%s is not a read command.", name)
+}
+
+// checkMongo checks one mongosh command: query (write false) accepts only
+// commands that read.
+func checkMongo(text string, write bool) error {
+	read, err := mongodb.Classify(text)
+	if err != nil {
+		return err
+	}
+	if !write && !read {
+		return errors.New("The command changes data or is not known to only read.")
+	}
+	return nil
 }

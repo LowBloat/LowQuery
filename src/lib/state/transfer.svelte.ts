@@ -140,7 +140,7 @@ class Transfer {
 	openExport(profile: ConnectionProfile, schema: string, object: DbObject | null) {
 		this.reset();
 		const node = explorer.tree(profile.id)?.schemas?.find((s) => s.name === schema);
-		const tables = node?.objects?.filter((o) => o.kind === "table").length ?? 0;
+		const tables = node?.objects?.filter((o) => o.kind === "table" || o.kind === "collection").length ?? 0;
 		this.exporting = { profile, schema, object, tables };
 	}
 
@@ -179,10 +179,12 @@ class Transfer {
 				return;
 			}
 			const rows = summary.rows.toLocaleString();
+			const mongo = t.profile.engine === "mongodb";
+			const [row, table] = mongo ? ["document", "collections"] : ["row", "tables"];
 			this.result =
 				content === "structure" && format === "sql"
 					? `${summary.objects} object${summary.objects === 1 ? "" : "s"} exported.`
-					: `${rows} row${summary.rows === 1 ? "" : "s"}${summary.objects > 1 ? ` from ${summary.objects} tables` : ""} exported.`;
+					: `${rows} ${row}${summary.rows === 1 ? "" : "s"}${summary.objects > 1 ? ` from ${summary.objects} ${table}` : ""} exported.`;
 			if (summary.warnings.length) this.error = `Not exported:\n${summary.warnings.join("\n")}`;
 			this.files = summary.files;
 			this.phase = "done";
@@ -250,6 +252,16 @@ class Transfer {
 		this.phase = "running";
 		const e = t.profile.engine;
 		let table = t.table;
+		if (!table && e === "mongodb") {
+			// MongoDB creates the collection with its first document.
+			table = newTable.trim();
+			if (!table) {
+				this.error = "Type a name for the collection.";
+				this.phase = "ready";
+				return;
+			}
+			t.table = table;
+		}
 		if (!table) {
 			table = foldName(newTable, e);
 			const plan = createTableSql(
@@ -283,7 +295,8 @@ class Transfer {
 				this.phase = "ready";
 				return;
 			}
-			this.result = `${summary.rows.toLocaleString()} row${summary.rows === 1 ? "" : "s"} imported into ${table}.`;
+			const row = e === "mongodb" ? "document" : "row";
+			this.result = `${summary.rows.toLocaleString()} ${row}${summary.rows === 1 ? "" : "s"} imported into ${table}.`;
 			if (summary.skippedColumns.length) {
 				this.note = `Columns not in the table were left out: ${summary.skippedColumns.join(", ")}.`;
 			}
@@ -291,7 +304,13 @@ class Transfer {
 		} catch (err) {
 			const ae = asAppError(err);
 			this.error =
-				ae.kind === "cancelled" ? "Import cancelled. The table was not changed." : `${errorText(ae)}\nThe table was not changed.`;
+				e === "mongodb"
+					? ae.kind === "cancelled"
+						? "Import cancelled. The batches inserted before the stop stay in the collection."
+						: errorText(ae)
+					: ae.kind === "cancelled"
+						? "Import cancelled. The table was not changed."
+						: `${errorText(ae)}\nThe table was not changed.`;
 			this.phase = "ready";
 		} finally {
 			this.job = null;
@@ -302,9 +321,12 @@ class Transfer {
 
 	async chooseSqlFile(profile: ConnectionProfile, schema: string | null) {
 		const path = await open({
-			title: "Run a SQL file",
+			title: profile.engine === "mongodb" ? "Run a mongosh script" : "Run a SQL file",
 			multiple: false,
-			filters: [{ name: "SQL script", extensions: ["sql", "txt"] }],
+			filters:
+				profile.engine === "mongodb"
+					? [{ name: "mongosh script", extensions: ["js", "mongodb", "txt"] }]
+					: [{ name: "SQL script", extensions: ["sql", "txt"] }],
 		});
 		if (typeof path === "string") await this.openRunFile(profile, schema, path);
 	}

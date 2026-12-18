@@ -5,7 +5,7 @@
 pkgname=lowquery-bin
 pkgver=__VERSION__
 pkgrel=1
-pkgdesc="Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis and Apache Cassandra"
+pkgdesc="Light SQL client for PostgreSQL, Oracle, MySQL, MariaDB, SQL Server, SQLite, Redis, Apache Cassandra and MongoDB"
 arch=('x86_64')
 url="https://github.com/LowBloat/LowQuery"
 license=('AGPL-3.0-only')

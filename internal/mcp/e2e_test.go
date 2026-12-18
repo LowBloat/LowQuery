@@ -12,11 +12,14 @@ package mcp
 //   - Redis: LQ_REDIS_HOST, LQ_REDIS_PORT, LQ_REDIS_PASSWORD
 //   - Cassandra: LQ_CASSANDRA_HOST, LQ_CASSANDRA_PORT (9042), LQ_CASSANDRA_USER,
 //     LQ_CASSANDRA_PASSWORD, LQ_CASSANDRA_DC
+//   - MongoDB: LQ_MONGODB_HOST, LQ_MONGODB_PORT (27017), LQ_MONGODB_USER,
+//     LQ_MONGODB_PASSWORD
 //
 // Each test writes a connections.json with a read, an off and a write
 // profile for the same server, creates objects named lq_mcp_e2e_<run>_*
 // through the write connection and drops them at the end, also when a check
-// fails (Cassandra: the keyspace lq_mcp_e2e_<run>). The SQL below is written
+// fails (Cassandra: the keyspace lq_mcp_e2e_<run>; MongoDB: collections in the
+// database lq_mcp_e2e). The SQL below is written
 // with the bare lq_mcp_e2e prefix; the harness adds the run tag.
 
 import (
@@ -1180,5 +1183,86 @@ func TestMCPCassandraServer(t *testing.T) {
 	hasEntry(t, log, "execute on the read connection", func(a AuditEntry) bool { return a.Tool == "execute" && !a.OK && on(a, ro) })
 	hasEntry(t, log, "the off connection", func(a AuditEntry) bool {
 		return !a.OK && a.Tool == "list_schemas" && a.ConnectionID == nil
+	})
+}
+
+// ---------------------------------------------------------------------------
+// MongoDB
+
+func TestMCPMongoDBServer(t *testing.T) {
+	e := startE2e(t, "mongodb", "mongodb", []string{"db.lq_mcp_e2e_items.drop()", "db.lq_mcp_e2e_copy.drop()"})
+	ro, rw := e.ro, e.rw
+	e.checkConnections()
+
+	e.write(`db.lq_mcp_e2e_items.insertMany([{_id: 1, name: "pen", price: NumberDecimal("1.50")}, {_id: 2, name: "book", qty: 3}])`)
+
+	found := e.ok("search_objects", args("connection", ro, "pattern", "lq_mcp_e2e_it"))
+	matches := arr(structuredOf(found)["matches"])
+	if len(matches) != 1 || mapOf(matches[0])["table"] != e.n("lq_mcp_e2e_items") || mapOf(matches[0])["kind"] != "collection" {
+		t.Fatal(jsonText(matches))
+	}
+	schemas := e.ok("list_schemas", args("connection", ro))
+	if structuredOf(schemas)["current"] != "lq_mcp_e2e" {
+		t.Fatal(textOf(schemas))
+	}
+	described := e.ok("describe_table", args("connection", ro, "table", "lq_mcp_e2e_items"))
+	for _, field := range []string{"_id", "name", "price", "qty"} {
+		if !strings.Contains(textOf(described), field) {
+			t.Fatalf("%s: %s", field, textOf(described))
+		}
+	}
+	plan := e.ok("explain", args("connection", ro, "sql", "db.lq_mcp_e2e_items.find({name: \"pen\"});"))
+	if !strings.Contains(textOf(plan), "queryPlanner") {
+		t.Fatal(textOf(plan))
+	}
+
+	// Reads.
+	r := e.ok("query", args("connection", ro, "sql", "db.lq_mcp_e2e_items.find({}, {name: 1}).sort({_id: 1})", "max_rows", 1))
+	if c := cells(r); !slices.Equal(c, []string{"1", "pen"}) || structuredOf(r)["truncated"] != true {
+		t.Fatal(c, jsonText(r))
+	}
+	if c := cells(e.ok("query", args("connection", ro, "sql", "db.lq_mcp_e2e_items.countDocuments({})"))); !slices.Equal(c, []string{"2"}) {
+		t.Fatal(c)
+	}
+	if c := cells(e.ok("query", args("connection", ro, "sql", "db.lq_mcp_e2e_items.aggregate([{$group: {_id: \"all\", n: {$sum: 1}}}])"))); !slices.Equal(c, []string{"all", "2"}) {
+		t.Fatal(c)
+	}
+
+	// Read-only: the read connection only takes commands that read.
+	for _, cmd := range []string{
+		`db.lq_mcp_e2e_items.insertOne({_id: 3})`,
+		`db.lq_mcp_e2e_items.updateMany({}, {$set: {x: 1}})`,
+		`db.lq_mcp_e2e_items.deleteMany({})`,
+		`db.lq_mcp_e2e_items.drop()`,
+		`db.lq_mcp_e2e_items.aggregate([{$match: {}}, {$out: "lq_mcp_e2e_copy"}])`,
+		`db.runCommand({drop: "lq_mcp_e2e_items"})`,
+		`db.dropDatabase()`,
+	} {
+		if m := e.refused("query", args("connection", ro, "sql", cmd)); !strings.Contains(m, readOnlyMsg) {
+			t.Fatalf("%s: %s", cmd, m)
+		}
+	}
+	if m := e.refused("query", args("connection", ro, "sql", "use admin")); !strings.Contains(m, "getSiblingDB") {
+		t.Fatal(m)
+	}
+	if m := e.refused("query", args("connection", ro, "sql", "db.a.find(); db.b.find()")); !strings.Contains(m, "one command at a time") {
+		t.Fatal(m)
+	}
+
+	// Writes on the write connection.
+	w := e.write(`db.lq_mcp_e2e_items.updateOne({_id: 2}, {$inc: {qty: 1}})`)
+	if w["rowCount"] == nil {
+		t.Fatal(jsonText(w))
+	}
+	if c := cells(e.ok("query", args("connection", rw, "sql", "db.lq_mcp_e2e_items.findOne({_id: 2}, {qty: 1})"))); !slices.Equal(c, []string{"2", "4"}) {
+		t.Fatal(c)
+	}
+	if m := e.refused("query", args("connection", rw, "sql", "db.lq_mcp_e2e_items.deleteOne({_id: 1})")); !strings.Contains(m, "use execute") {
+		t.Fatal(m)
+	}
+
+	log := e.log()
+	hasEntry(t, log, "the write", func(a AuditEntry) bool {
+		return a.Tool == "execute" && a.OK && is(a.ConnectionID, rw)
 	})
 }

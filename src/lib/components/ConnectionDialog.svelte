@@ -34,6 +34,8 @@
 	let saving = $state(false);
 	let status = $state<{ ok: boolean; text: string } | null>(null);
 	let error = $state<string | null>(null);
+	/** MongoDB: connect with a connection string instead of host and port. */
+	let mongoUri = $state(false);
 
 	// Copy the profile being edited when the dialog opens. A blank new profile
 	// starts at the database picker; edits and duplicates go to the form.
@@ -46,6 +48,7 @@
 		passwordTouched = false;
 		status = null;
 		error = null;
+		mongoUri = !!p?.connectString.trim() && p.engine === "mongodb";
 	});
 
 	// tnsnames.ora is read once, the first time an Oracle profile is edited.
@@ -67,6 +70,10 @@
 		{ value: "sid", label: "SID" },
 		{ value: "tns", label: "TNS alias" },
 		{ value: "custom", label: "Descriptor" },
+	];
+	const mongoTypeItems = [
+		{ value: "host", label: "Host and port" },
+		{ value: "uri", label: "Connection string" },
 	];
 	const sqlServerAuthItems = [
 		{ value: "sql", label: "SQL Server login" },
@@ -345,6 +352,21 @@
 								/>
 							</div>
 						{/if}
+						{#if form.engine === "mongodb"}
+							<div class="lq-conn-form__wide">
+								<SegmentedControl
+									aria-label="MongoDB connection type"
+									size="sm"
+									items={mongoTypeItems}
+									value={mongoUri ? "uri" : "host"}
+									onchange={(v) => {
+										mongoUri = v === "uri";
+										// Host and port are used only without a connection string.
+										if (!mongoUri && form) form.connectString = "";
+									}}
+								/>
+							</div>
+						{/if}
 
 						{#if form.engine === "oracle" && form.oracleConnectType === "tns"}
 							<div class="lq-conn-form__wide">
@@ -369,6 +391,17 @@
 									</Alert>
 								</div>
 							{/if}
+						{:else if form.engine === "mongodb" && mongoUri}
+							<div class="lq-conn-form__wide">
+								<TextArea
+									label="Connection string"
+									rows={2}
+									placeholder="mongodb+srv://cluster0.example.mongodb.net/?retryWrites=true&w=majority"
+									description="mongodb:// or mongodb+srv:// (Atlas). Leave the password out: type it below and it goes to the system keychain."
+									bind:value={form.connectString}
+								/>
+							</div>
+							<TextField label="Database" placeholder="Optional, test by default" bind:value={form.database} />
 						{:else if form.engine === "oracle" && form.oracleConnectType === "custom"}
 							<div class="lq-conn-form__wide">
 								<TextArea
@@ -394,7 +427,16 @@
 									/>
 								</div>
 							{/if}
-							{#if form.engine === "cassandra"}
+							{#if form.engine === "mongodb"}
+								<TextField
+									label="Host"
+									placeholder="localhost"
+									description="One server, or several separated by commas (host:port) for a replica set."
+									bind:value={form.host}
+									required
+									autocomplete="off"
+								/>
+							{:else if form.engine === "cassandra"}
 								<TextField
 									label="Contact points"
 									placeholder="10.0.0.1,10.0.0.2"
@@ -428,6 +470,8 @@
 											: "Database"}
 								placeholder={form.engine === "oracle"
 									? "FREEPDB1"
+									: form.engine === "mongodb"
+										? "Optional, test by default"
 									: form.engine === "mysql" || form.engine === "mariadb" || form.engine === "cassandra"
 										? "Optional"
 										: form.engine === "redis"
@@ -447,9 +491,9 @@
 								/>
 							{/if}
 						{/if}
-						{#if form.engine !== "oracle"}
+						{#if form.engine !== "oracle" && !(form.engine === "mongodb" && mongoUri)}
 							<Select
-								label={form.engine === "sqlserver" ? "Encryption" : form.engine === "redis" || form.engine === "cassandra" ? "TLS" : "SSL"}
+								label={form.engine === "sqlserver" ? "Encryption" : form.engine === "redis" || form.engine === "cassandra" || form.engine === "mongodb" ? "TLS" : "SSL"}
 								options={sslOptions}
 								bind:value={form.sslMode}
 							/>
@@ -471,10 +515,19 @@
 						{#if needsCredentials}
 							<TextField
 								label={form.engine === "redis" ? "User (ACL)" : "User"}
-								placeholder={form.engine === "redis" ? "Optional, default user" : form.engine === "cassandra" ? "Optional, when authentication is enabled" : ""}
+								placeholder={form.engine === "redis" ? "Optional, default user" : form.engine === "cassandra" || form.engine === "mongodb" ? "Optional, when authentication is enabled" : ""}
 								bind:value={form.user}
 								autocomplete="off"
 							/>
+							{#if form.engine === "mongodb"}
+								<TextField
+									label="Authentication database"
+									placeholder="admin"
+									description="The database that holds the user (authSource)."
+									bind:value={form.authSource}
+									autocomplete="off"
+								/>
+							{/if}
 							<TextField
 								label="Password"
 								type="password"

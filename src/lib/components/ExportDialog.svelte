@@ -8,24 +8,30 @@
 	import type { ExportContent, ExportFormat } from "../api";
 	import { engineInfo } from "../engines";
 
-	const FORMATS = [
+	const FORMATS_SQL = [
 		{ value: "sql", label: "SQL" },
 		{ value: "csv", label: "CSV" },
 		{ value: "csv-excel", label: "CSV for Excel" },
 		{ value: "json", label: "JSON" },
 	];
+	const FORMATS_MONGO = [{ value: "sql", label: "mongosh script" }, ...FORMATS_SQL.slice(1)];
 	const CONTENTS = [
 		{ value: "all", label: "Structure and data" },
 		{ value: "structure", label: "Structure" },
 		{ value: "data", label: "Data" },
 	];
 	/** Kinds with rows to export as CSV or JSON. */
-	const ROWS = new Set(["table", "view", "matview", "foreign"]);
+	const ROWS = new Set(["table", "view", "matview", "foreign", "collection"]);
 
 	let format = $state<ExportFormat>("sql");
 	let content = $state<ExportContent>("all");
 
 	const t = $derived(transfer.exporting);
+	const mongo = $derived(t?.profile.engine === "mongodb");
+	const FORMATS = $derived(mongo ? FORMATS_MONGO : FORMATS_SQL);
+	/** A table, or a collection on MongoDB. */
+	const unit = $derived(mongo ? "collection" : "table");
+	const rowWord = $derived(mongo ? "document" : "row");
 	// Sequences, routines and the like only have a definition.
 	const definitionOnly = $derived(!!t?.object && !ROWS.has(t.object.kind));
 	const effFormat = $derived<ExportFormat>(definitionOnly ? "sql" : format);
@@ -43,11 +49,19 @@
 	});
 
 	const what = $derived(
-		!t ? "" : t.object ? `${kindName(t.object.kind)} ${t.object.name}` : `${t.tables ? `${t.tables} tables` : "every table"} of ${t.schema}`,
+		!t ? "" : t.object ? `${kindName(t.object.kind)} ${t.object.name}` : `${t.tables ? `${t.tables} ${unit}s` : `every ${unit}`} of ${t.schema}`,
 	);
 
 	const explanation = $derived.by(() => {
 		if (!t) return "";
+		if (effFormat === "sql" && mongo) {
+			const scope = t.object ? `the ${kindName(t.object.kind)}` : `the ${t.schema} database`;
+			return {
+				all: `One .js mongosh script that recreates ${scope} (options and indexes) with its documents. It runs in LowQuery or mongosh.`,
+				structure: `One .js mongosh script with the createCollection, createView and createIndex commands of ${scope}.`,
+				data: `One .js mongosh script with insertMany commands for the documents of ${scope}.`,
+			}[effContent];
+		}
 		if (effFormat === "sql") {
 			const scope = t.object ? `the ${kindName(t.object.kind)}` : `the ${t.schema} schema`;
 			return {
@@ -58,12 +72,15 @@
 		}
 		const ext = effFormat === "json" ? "JSON" : "CSV";
 		const excel = effFormat === "csv-excel" ? " Uses ; between values and opens in Excel with accents intact." : "";
-		return t.object ? `One ${ext} file with every row.${excel}` : `One ${ext} file per table, in a folder you choose.${excel}`;
+		const ejson = mongo && effFormat === "json" ? " Documents keep their types as Extended JSON, as mongoexport writes them." : "";
+		return t.object
+			? `One ${ext} file with every ${rowWord}.${excel}${ejson}`
+			: `One ${ext} file per ${unit}, in a folder you choose.${excel}${ejson}`;
 	});
 
 	async function start() {
 		if (!t) return;
-		const ext = effFormat === "json" ? "json" : effFormat === "sql" ? "sql" : "csv";
+		const ext = effFormat === "json" ? "json" : effFormat === "sql" ? (mongo ? "js" : "sql") : "csv";
 		const base = (t.object?.name ?? t.schema).replace(/\(.*\)$/, "").replace(/[<>:"/\\|?*]/g, "_");
 		const path = folder
 			? await open({ directory: true, title: `Folder for the files of ${t.schema}` })

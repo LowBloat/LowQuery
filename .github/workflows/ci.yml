@@ -463,6 +463,51 @@ jobs:
       - name: Go driver, transfer and MCP tests against a real server
         run: go test -count=1 -v ./internal/drivers/cassandra/... ./internal/transfer/... ./internal/mcp/...
 
+  mongodb:
+    name: MongoDB ${{ matrix.version }} ${{ matrix.topology }} integration
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # A standalone server has no transactions: grid edits run one by one.
+          - version: "7.0"
+            topology: standalone
+          - version: "8.0"
+            topology: replica set
+    env:
+      LQ_MONGODB_HOST: 127.0.0.1
+      LQ_MONGODB_PORT: "27017"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Start MongoDB
+        env:
+          VERSION: ${{ matrix.version }}
+          TOPOLOGY: ${{ matrix.topology }}
+        run: |
+          if [ "$TOPOLOGY" = "replica set" ]; then
+            docker run -d --name mongo -p 27017:27017 "mongo:$VERSION" --replSet rs0 --bind_ip_all
+          else
+            docker run -d --name mongo -p 27017:27017 "mongo:$VERSION"
+          fi
+          for i in $(seq 1 60); do
+            docker exec mongo mongosh --quiet --eval 'db.runCommand({ping: 1})' && break
+            sleep 2
+          done
+          if [ "$TOPOLOGY" = "replica set" ]; then
+            docker exec mongo mongosh --quiet --eval 'rs.initiate({_id: "rs0", members: [{_id: 0, host: "localhost:27017"}]})'
+            for i in $(seq 1 60); do
+              [ "$(docker exec mongo mongosh --quiet --eval 'db.hello().isWritablePrimary')" = "true" ] && break
+              sleep 2
+            done
+          fi
+      - name: Go driver, transfer and MCP tests against a real server
+        run: go test -count=1 -v ./internal/drivers/mongodb/... ./internal/transfer/... ./internal/mcp/...
+
   arch-package:
     name: Arch Linux package
     if: github.event_name == 'workflow_dispatch'
