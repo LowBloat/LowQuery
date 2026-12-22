@@ -14,6 +14,9 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
   - Connections are imported from DBeaver and DataGrip.
   - Results are read-only: ClickHouse tables have no unique key to tell rows apart.
 
+### Changed
+- The theme takes its colors from the LowQuery logo: blue instead of the green it shared with LowNotes, in the light and dark themes, backgrounds and borders included. In the editor, keywords are now blue and numbers green.
+
 ### Fixed
 - The import dialog no longer promises a transaction for Cassandra tables, which have none: an error leaves the rows already inserted.
 

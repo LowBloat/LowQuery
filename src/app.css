@@ -5,33 +5,33 @@
 
 :root {
 	--lq-active-line: color-mix(in oklab, var(--ca-text-primary) 4%, transparent);
-	--lq-selection: color-mix(in oklab, #b8f238 38%, transparent);
-	--lq-match: color-mix(in oklab, #b8f238 22%, transparent);
-	--lq-bracket: color-mix(in oklab, #b8f238 45%, transparent);
+	--lq-selection: color-mix(in oklab, #5aa9ff 38%, transparent);
+	--lq-match: color-mix(in oklab, #5aa9ff 22%, transparent);
+	--lq-bracket: color-mix(in oklab, #5aa9ff 45%, transparent);
 	--lq-zebra: color-mix(in oklab, var(--ca-text-primary) 2.5%, transparent);
 
 	/* SQL syntax, light theme */
-	--lq-syn-keyword: #3d5c00;
+	--lq-syn-keyword: #0a4f96;
 	--lq-syn-string: #8a4b00;
-	--lq-syn-number: #1f5fa8;
-	--lq-syn-comment: #6b7568;
+	--lq-syn-number: #1b6b4a;
+	--lq-syn-comment: #637386;
 	--lq-syn-type: #6d3fa0;
-	--lq-syn-name: #171a17;
-	--lq-syn-punct: #4f584f;
+	--lq-syn-name: #131a22;
+	--lq-syn-punct: #4a5664;
 }
 
 :root.dark {
-	--lq-selection: color-mix(in oklab, #b8f238 26%, transparent);
-	--lq-match: color-mix(in oklab, #b8f238 14%, transparent);
+	--lq-selection: color-mix(in oklab, #5aa9ff 26%, transparent);
+	--lq-match: color-mix(in oklab, #5aa9ff 14%, transparent);
 	--lq-zebra: color-mix(in oklab, var(--ca-text-primary) 3%, transparent);
 
-	--lq-syn-keyword: #c6f45a;
+	--lq-syn-keyword: #7dbcff;
 	--lq-syn-string: #f2c58c;
-	--lq-syn-number: #8cc4ff;
-	--lq-syn-comment: #8a9486;
+	--lq-syn-number: #93d8b4;
+	--lq-syn-comment: #8192a6;
 	--lq-syn-type: #d2b2f5;
-	--lq-syn-name: #fbfcf8;
-	--lq-syn-punct: #b8c0b0;
+	--lq-syn-name: #f9fcff;
+	--lq-syn-punct: #adbfd4;
 }
 
 html,

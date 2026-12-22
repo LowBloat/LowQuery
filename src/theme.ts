@@ -1,43 +1,46 @@
 import type { ThemeOptions } from "@codeatlasdev/ui/vite";
 
 /**
- * LowBloat identity: light paper, dark ink, lime-green signal, zero radius,
- * no shadows or blur. Same palette as LowNotes.
+ * LowBloat identity: light paper, dark ink, zero radius, no shadows or blur,
+ * the same in every app. The colors are the app's own, from its logo:
+ * LowQuery is the blue tile (#5aa9ff). It is the signal color, and paper, ink,
+ * borders and gray text are tinted with its hue (252° in OKLCH) at the
+ * lightness every LowBloat app uses, so contrast is the same in all of them.
  */
 export const theme: ThemeOptions = {
 	presets: [
 		{
 			id: "lowbloat",
-			color: "#b8f238",
+			color: "#5aa9ff",
 			label: "LowBloat",
 			colors: {
 				light: {
-					brand: "#4d7100",
-					background: "#f1f3ee",
-					sunken: "#e8ebe3",
-					surface: "#fbfcf8",
-					overlay: "#fbfcf8",
-					text: "#171a17",
-					textSecondary: "#4f584f",
-					textHint: "#606b60",
-					borderSubtle: "#d4d9d0",
-					border: "#a9b1a5",
-					borderStrong: "#4f584f",
+					brand: "#0b5cab",
+					background: "#ecf3fc",
+					sunken: "#dfebf9",
+					surface: "#f9fcff",
+					overlay: "#f9fcff",
+					text: "#131a22",
+					textSecondary: "#4a5664",
+					textHint: "#5a697a",
+					borderSubtle: "#cbd9e9",
+					border: "#a2b0c0",
+					borderStrong: "#4a5664",
 					success: "#247a48",
 					error: "#b42318",
 				},
 				dark: {
-					brand: "#b8f238",
-					background: "#171a17",
-					sunken: "#111510",
-					surface: "#1d221c",
-					overlay: "#222821",
-					text: "#fbfcf8",
-					textSecondary: "#b8c0b0",
-					textHint: "#a9b1a5",
-					borderSubtle: "#2f362d",
-					border: "#41473e",
-					borderStrong: "#a9b1a5",
+					brand: "#5aa9ff",
+					background: "#131a22",
+					sunken: "#0c141e",
+					surface: "#17212d",
+					overlay: "#1b2735",
+					text: "#f9fcff",
+					textSecondary: "#adbfd4",
+					textHint: "#a2b0c0",
+					borderSubtle: "#2a3542",
+					border: "#384657",
+					borderStrong: "#a2b0c0",
 					success: "#7ac394",
 					error: "#f28f84",
 				},
@@ -57,17 +60,17 @@ export const theme: ThemeOptions = {
 	motion: { enter: "none" },
 	overrides: {
 		light: {
-			"--ca-brand-fill": "#b8f238",
-			"--ca-brand-fill-hover": "#a7e01f",
-			"--ca-brand-contrast": "#1a2700",
-			"--ca-brand-text": "#4d7100",
+			"--ca-brand-fill": "#5aa9ff",
+			"--ca-brand-fill-hover": "#3f97f7",
+			"--ca-brand-contrast": "#131a22",
+			"--ca-brand-text": "#0b5cab",
 			"--ca-scrim-blur": "none",
 		},
 		dark: {
-			"--ca-brand-fill": "#b8f238",
-			"--ca-brand-fill-hover": "#cdfa6a",
-			"--ca-brand-contrast": "#1a2700",
-			"--ca-brand-text": "#d4fc8a",
+			"--ca-brand-fill": "#5aa9ff",
+			"--ca-brand-fill-hover": "#82bfff",
+			"--ca-brand-contrast": "#131a22",
+			"--ca-brand-text": "#9accff",
 			"--ca-scrim-blur": "none",
 		},
 	},
