@@ -9,7 +9,7 @@ import { workspace } from "./state/workspace.svelte";
 import { explorer } from "./state/explorer.svelte";
 
 const profiles: ConnectionProfile[] = [
-	{ ...emptyProfile("postgres"), id: "pg1", name: "Local", database: "shop", color: "#b8f238", aiAccess: "write" },
+	{ ...emptyProfile("postgres"), id: "pg1", name: "Local", database: "shop", aiAccess: "write" },
 	{
 		...emptyProfile("oracle"),
 		id: "ora1",
