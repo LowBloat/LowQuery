@@ -6,6 +6,7 @@
 	import { workspace } from "../state/workspace.svelte";
 	import { foldName } from "../sql/ddl";
 	import { previewQuery } from "../sql/ident";
+	import { engineInfo } from "../engines";
 
 	const DELIMITERS = [
 		{ value: ",", label: "Comma ," },
@@ -22,6 +23,8 @@
 	const t = $derived(transfer.importing);
 	/** MongoDB: every column becomes a field, and there is no transaction. */
 	const mongo = $derived(t?.profile.engine === "mongodb");
+	/** Cassandra and ClickHouse: no transaction to undo the rows of a failed import. */
+	const info = $derived(t ? engineInfo(t.profile.engine) : undefined);
 	const unit = $derived(mongo ? "collection" : "table");
 	const rowWord = $derived(mongo ? "documents" : "rows");
 	const pv = $derived(t?.preview);
@@ -124,7 +127,11 @@
 						{:else}
 							Column types come from the values in the file. Empty values become NULL.
 						{/if}
-						{t.table ? "Everything is imported in one transaction: an error leaves the table as it was." : "The rows go in one transaction: an error leaves the new table empty."}
+						{#if info?.noTransactions}
+							{info.label} has no transactions: an error leaves the rows already inserted.
+						{:else}
+							{t.table ? "Everything is imported in one transaction: an error leaves the table as it was." : "The rows go in one transaction: an error leaves the new table empty."}
+						{/if}
 					</p>
 				{/if}
 			{:else if transfer.phase === "running"}

@@ -1,6 +1,6 @@
-import { CASSANDRA_PATH, MARIADB_PATH, MONGODB_PATH, MYSQL_PATH, POSTGRESQL_PATH, REDIS_PATH, SQLITE_PATH } from "./logos";
+import { CASSANDRA_PATH, CLICKHOUSE_PATH, MARIADB_PATH, MONGODB_PATH, MYSQL_PATH, POSTGRESQL_PATH, REDIS_PATH, SQLITE_PATH } from "./logos";
 
-export type Engine = "postgres" | "oracle" | "mysql" | "mariadb" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb";
+export type Engine = "postgres" | "oracle" | "mysql" | "mariadb" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb" | "clickhouse";
 
 /** Lexical rules used to split scripts. */
 export type { Dialect } from "../sql/split";
@@ -132,6 +132,18 @@ export const ENGINES: EngineInfo[] = [
 		short: "MGO",
 		noTransactions: true,
 		documents: true,
+	},
+	{
+		id: "clickhouse",
+		label: "ClickHouse",
+		driver: "HTTP interface, ClickHouse Cloud included",
+		color: "#C9A400",
+		logo: { path: CLICKHOUSE_PATH },
+		defaultPort: 8123,
+		file: false,
+		dialect: "clickhouse",
+		short: "CH",
+		noTransactions: true,
 	},
 ];
 

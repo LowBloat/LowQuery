@@ -52,6 +52,11 @@ func applyURL(url string, p *model.ConnectionProfile) error {
 	if r, ok := stripPrefixFold(rest, "cassandra:"); ok {
 		return cassandraURL(r, p)
 	}
+	for _, name := range []string{"clickhouse:", "ch:"} {
+		if r, ok := stripPrefixFold(rest, name); ok {
+			return clickhouseURL(r, p)
+		}
+	}
 	scheme, _ := splitOr(rest, ":")
 	return errors.New(scheme + " URLs are not supported")
 }
@@ -112,6 +117,60 @@ func cassandraParams(k, v string, p *model.ConnectionProfile) {
 		if p.User == "" {
 			p.User = v
 		}
+	}
+}
+
+// clickhouseURL reads [http:|https:]//host[:port][,host2...][/database][?params].
+// LowQuery speaks the HTTP interface, as the JDBC driver does by default; the
+// port is 8443 with TLS and 8123 without.
+func clickhouseURL(rest string, p *model.ConnectionProfile) error {
+	ssl := false
+	if protocol, tail := splitOr(rest, "//"); protocol != "" && tail != "" {
+		switch lowerASCII(protocol) {
+		case "http:":
+		case "https:":
+			ssl = true
+		default:
+			return errors.New("only the HTTP interface is supported, not " + strings.TrimSuffix(protocol, ":"))
+		}
+		rest = "//" + tail
+	}
+	verify := true
+	if err := hostDB(rest, model.ClickHouse, 0, p, func(k, v string, p *model.ConnectionProfile) {
+		switch lowerASCII(k) {
+		case "ssl":
+			ssl = ssl || eqFold(v, "true") || v == "1"
+		case "sslmode":
+			verify = !eqFold(v, "none")
+		case "database":
+			if p.Database == "" {
+				p.Database = v
+			}
+		case "user", "username":
+			if p.User == "" {
+				p.User = v
+			}
+		}
+	}); err != nil {
+		return err
+	}
+	clickhouseTLS(p, ssl, verify)
+	return nil
+}
+
+// clickhouseTLS sets the TLS mode, and the port when none was given.
+func clickhouseTLS(p *model.ConnectionProfile, ssl, verify bool) {
+	port := uint16(8123)
+	p.SslMode = model.SslDisable
+	if ssl {
+		port = 8443
+		p.SslMode = model.SslRequire
+		if verify {
+			p.SslMode = model.SslVerifyFull
+		}
+	}
+	if p.Port == 0 {
+		p.Port = port
 	}
 }
 

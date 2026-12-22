@@ -21,6 +21,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/engines"
 	"github.com/LowBloat/LowQuery/internal/model"
 	"github.com/LowBloat/LowQuery/internal/profiles"
@@ -712,8 +713,7 @@ func (s *server) run(p model.ConnectionProfile, kind callKind, c *callCancel, op
 			return op(ctx, session)
 		})
 		engine := session.Engine()
-		// Redis, Cassandra and MongoDB have no transactions to roll back.
-		if healthy && readOnly && engine != model.Redis && engine != model.Cassandra && engine != model.MongoDB {
+		if healthy && readOnly && hasTransactions(engine) {
 			healthy = withGrace(func(ctx context.Context) error {
 				_, err := session.EndTransaction(ctx, false)
 				return err
@@ -750,6 +750,16 @@ func (s *server) run(p model.ConnectionProfile, kind callKind, c *callCancel, op
 	}
 }
 
+// hasTransactions: Redis, Cassandra, MongoDB and ClickHouse have none to
+// roll back.
+func hasTransactions(engine model.Engine) bool {
+	switch engine {
+	case model.Redis, model.Cassandra, model.MongoDB, model.ClickHouse:
+		return false
+	}
+	return true
+}
+
 func execSQL(ctx context.Context, session drivers.Session, sql string) error {
 	_, err := session.Execute(ctx, model.ExecRequest{SQL: sql, MaxRows: 0})
 	return err
@@ -767,8 +777,9 @@ func beginRead(ctx context.Context, session drivers.Session, kind callKind) erro
 			return execSQL(ctx, session, "SET TRANSACTION READ ONLY")
 		}
 	}
-	// SQLite is read-only by session setting; Redis, Cassandra and MongoDB
-	// have no read-only transaction (the guard is the protection).
+	// SQLite and ClickHouse are read-only by session setting; Redis,
+	// Cassandra and MongoDB have no read-only transaction (the guard is the
+	// protection).
 	return nil
 }
 
@@ -784,6 +795,14 @@ func makeReadOnly(ctx context.Context, session drivers.Session) error {
 		err = execSQL(ctx, session, "SET SESSION TRANSACTION READ ONLY")
 	case model.SQLite:
 		err = execSQL(ctx, session, "PRAGMA query_only = ON")
+	case model.ClickHouse:
+		// Sent with every statement as readonly = 1, which a statement cannot
+		// change.
+		if s, ok := session.(*clickhouse.Session); ok {
+			s.SetReadOnly()
+			return nil
+		}
+		return apperr.Internalf("Not a ClickHouse session.")
 	case model.Redis, model.Cassandra, model.MongoDB:
 		return nil
 	}

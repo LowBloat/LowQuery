@@ -3,7 +3,8 @@ package transfer
 // Catalog facts exports and imports need beyond what the tree shows:
 // generated columns (never inserted), identity columns (inserted with their
 // values, then the generator moved past them) and foreign keys (tables in
-// dependency order). Cassandra has none of the three: the answers are empty.
+// dependency order). Cassandra has none of the three, and ClickHouse only the
+// first: the answers are empty.
 
 import (
 	"context"
@@ -23,7 +24,8 @@ func catalogRows(ctx context.Context, s drivers.Session, sql string) ([]model.Ro
 }
 
 // generatedColumns returns the columns the database computes (generated,
-// virtual, rowversion): an INSERT cannot set them.
+// virtual, rowversion): an INSERT cannot set them. ClickHouse's EPHEMERAL
+// columns, which only feed other columns and cannot be read, count too.
 func generatedColumns(ctx context.Context, s drivers.Session, schema, table string) (map[string]bool, error) {
 	e := s.Engine()
 	var sql string
@@ -50,11 +52,38 @@ func generatedColumns(ctx context.Context, s drivers.Session, schema, table stri
 	case model.SQLite:
 		sql = fmt.Sprintf("SELECT name FROM pragma_table_xinfo(%s, %s) WHERE hidden IN (2, 3)",
 			text(e, table), text(e, schema))
+	case model.ClickHouse:
+		sql = fmt.Sprintf(`SELECT name FROM system.columns
+             WHERE database = %s AND table = %s
+               AND default_kind IN ('MATERIALIZED', 'ALIAS', 'EPHEMERAL')`,
+			text(e, schema), text(e, table))
 	default:
 		// Redis; CQL has no generated columns (counters are written by UPDATE).
 		return map[string]bool{}, nil
 	}
 	rows, err := catalogRows(ctx, s, sql)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for _, r := range rows {
+		if len(r) > 0 && r[0] != nil {
+			out[*r[0]] = true
+		}
+	}
+	return out, nil
+}
+
+// ownRows returns which tables of a ClickHouse database keep rows of their
+// own that can be read. The others (Distributed, Merge, Buffer, Kafka, URL,
+// MySQL...) show the rows of somewhere else: exporting them would repeat
+// rows, or take messages from a queue.
+func ownRows(ctx context.Context, s drivers.Session, schema string) (map[string]bool, error) {
+	e := s.Engine()
+	// has_own_data says whether the table writes to disk: Distributed does (its
+	// queue), Memory and KeeperMap do not. A Set only answers IN.
+	rows, err := catalogRows(ctx, s, "SELECT name FROM system.tables WHERE database = "+text(e, schema)+
+		" AND (has_own_data AND engine NOT IN ('Distributed', 'Set') OR engine IN ('Memory', 'KeeperMap'))")
 	if err != nil {
 		return nil, err
 	}
@@ -186,7 +215,7 @@ func dependencyOrder(ctx context.Context, s drivers.Session, schema string, tabl
                     pragma_foreign_key_list(m.name, %s) f
              WHERE m.type = 'table'`, ident(e, schema), text(e, schema))
 	default:
-		// No foreign keys in Redis or CQL.
+		// No foreign keys in Redis, CQL or ClickHouse.
 		return tables
 	}
 	rows, err := catalogRows(ctx, s, sql)

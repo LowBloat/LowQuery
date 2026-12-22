@@ -22,7 +22,7 @@
 	const engine = $derived(profile?.engine ?? "postgres");
 	/** Redis: commands instead of SQL, MULTI/EXEC instead of autocommit. */
 	const keyValue = $derived(engineInfo(engine).keyValue === true);
-	/** Cassandra: no transactions, so no autocommit switch, Commit or Rollback. */
+	/** Cassandra and ClickHouse: no transactions, so no autocommit switch, Commit or Rollback. */
 	const noTransactions = $derived(engineInfo(engine).noTransactions === true);
 	const completion = $derived(explorer.completion(tab.profileId));
 

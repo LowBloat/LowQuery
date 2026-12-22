@@ -17,6 +17,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
@@ -86,11 +87,11 @@ type ExportSummary struct {
 // are created. Cassandra indexes are not listed: the DDL of their table
 // already ends with them.
 var structureOrder = []string{
-	"sequence", "type", "table", "foreign", "view", "matview", "function", "aggregate",
-	"procedure", "package", "synonym",
+	"sequence", "type", "table", "dictionary", "foreign", "view", "matview", "function",
+	"aggregate", "procedure", "package", "synonym",
 }
 
-var dataKinds = []string{"table", "view", "matview", "foreign"}
+var dataKinds = []string{"table", "view", "matview", "foreign", "dictionary"}
 
 // Export writes the rows or the script of req to req.Path. ctx cancels it
 // (see Jobs); report receives progress (may be nil). A cancelled or failed
@@ -119,15 +120,27 @@ func Export(ctx context.Context, s drivers.Session, req ExportRequest, report fu
 	objects = slices.DeleteFunc(objects, func(o model.DbObject) bool {
 		return !slices.Contains(structureOrder, o.Kind)
 	})
+	var own map[string]bool
+	if whole && e == model.ClickHouse && !(req.Format == FormatSQL && req.Content == ContentStructure) {
+		var err error
+		if own, err = ownRows(ctx, s, req.Schema); err != nil {
+			return nil, err
+		}
+	}
 	// A schema export dumps the rows of tables; picking a view exports its rows.
-	var data []string
+	var data, elsewhere []string
 	for _, o := range objects {
 		var keep bool
 		switch {
 		case whole:
 			keep = o.Kind == "table"
-		case e == model.Cassandra && req.Format == FormatSQL:
-			// Materialized views cannot be INSERTed into.
+			if keep && own != nil && !own[o.Name] {
+				keep = false
+				elsewhere = append(elsewhere, fmt.Sprintf(
+					"table %s: its rows were not exported, because its engine reads them from somewhere else. Export the table on its own to get them.", o.Name))
+			}
+		case (e == model.Cassandra || e == model.ClickHouse) && req.Format == FormatSQL:
+			// Views and dictionaries cannot be INSERTed into.
 			keep = o.Kind == "table"
 		default:
 			keep = slices.Contains(dataKinds, o.Kind)
@@ -138,10 +151,16 @@ func Export(ctx context.Context, s drivers.Session, req ExportRequest, report fu
 	}
 	data = dependencyOrder(ctx, s, req.Schema, data)
 	progress := reporter(req.JobID, report)
+	write := func() (*ExportSummary, error) { return exportRows(ctx, s, req, data, progress) }
 	if req.Format == FormatSQL {
-		return exportSQL(ctx, s, req, objects, data, progress)
+		write = func() (*ExportSummary, error) { return exportSQL(ctx, s, req, objects, data, progress) }
 	}
-	return exportRows(ctx, s, req, data, progress)
+	summary, err := write()
+	if err != nil {
+		return nil, err
+	}
+	summary.Warnings = append(summary.Warnings, elsewhere...)
+	return summary, nil
 }
 
 type progressFunc = func(object string, step, steps int, rows uint64)
@@ -263,6 +282,10 @@ func writeScript(ctx context.Context, s drivers.Session, req ExportRequest, obje
 	// Foreign keys PostgreSQL and SQL Server script as ALTER TABLE go to the
 	// end, after every table and its rows exist.
 	var foreignKeys []string
+	// ClickHouse materialized views that write to another table come after the
+	// rows too: that table's rows are in the script, and the view would write
+	// them a second time while the script fills its source.
+	var afterRows []string
 	total := 0
 	if structure {
 		total += len(objects)
@@ -323,13 +346,16 @@ func writeScript(ctx context.Context, s drivers.Session, req ExportRequest, obje
 						body.WriteByte('\n')
 					}
 				}
-				w.print(comment(o.Kind + " " + o.Name))
 				b := strings.TrimRightFunc(body.String(), unicode.IsSpace)
-				w.print(b)
 				if needsTerminator(b) {
-					w.print(";")
+					b += ";"
 				}
-				w.print("\n\n")
+				b = comment(o.Kind+" "+o.Name) + b + "\n\n"
+				if withRows && e == model.ClickHouse && o.Kind == "matview" && clickhouse.WritesToTable(ddl) {
+					afterRows = append(afterRows, b)
+				} else {
+					w.print(b)
+				}
 			}
 			summary.Objects++
 			if err := w.check(); err != nil {
@@ -358,6 +384,9 @@ func writeScript(ctx context.Context, s drivers.Session, req ExportRequest, obje
 		}
 	}
 
+	for _, view := range afterRows {
+		w.print(view)
+	}
 	if len(foreignKeys) > 0 {
 		w.print(comment("Foreign keys"))
 		for _, fk := range foreignKeys {
@@ -415,6 +444,15 @@ func writeTableRows(ctx context.Context, s drivers.Session, schema, table string
 		w.print(stmt + ";\n")
 	}
 	var kinds []model.ValueKind
+	// Rows read but not written yet: an INSERT may hold more rows than a batch.
+	var pending []model.Row
+	size := 0
+	t := &insertTarget{engine: e, table: target, columns: quoted, types: types, keys: keys}
+	flush := func() {
+		t.kinds = kinds
+		_ = writeInserts(w, t, pending)
+		pending, size = nil, 0
+	}
 	rows, err := streamRows(ctx, s, sel, func(cols []model.ColumnInfo, batch []model.Row) error {
 		if len(kinds) == 0 {
 			kinds = make([]model.ValueKind, len(cols))
@@ -422,13 +460,23 @@ func writeTableRows(ctx context.Context, s drivers.Session, schema, table string
 				kinds[i] = c.Kind
 			}
 		}
-		t := &insertTarget{engine: e, table: target, columns: quoted, kinds: kinds, types: types, keys: keys}
-		_ = writeInserts(w, t, batch)
+		pending = append(pending, batch...)
+		for _, row := range batch {
+			for _, v := range row {
+				if v != nil {
+					size += len(*v)
+				}
+			}
+		}
+		if len(pending) >= rowsPerStatement(e) || size >= maxInsertBytes {
+			flush()
+		}
 		return w.check()
 	}, progress)
 	if err != nil {
 		return 0, err
 	}
+	flush()
 	for _, stmt := range after {
 		w.print(stmt + ";\n")
 	}

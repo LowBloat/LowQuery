@@ -67,6 +67,7 @@ const KIND_NAME: Record<string, string> = {
 	aggregate: "aggregate",
 	index: "index",
 	collection: "collection",
+	dictionary: "dictionary",
 };
 
 /** "table", "materialized view"... and "key" for Redis keys. */
@@ -379,8 +380,10 @@ ${command}`);
 		const cols = await explorer.columns(p, s, o).catch(() => []);
 		// Cassandra indexes a regular column, not the key it already reads by.
 		const first = (p.engine === "cassandra" ? cols.find((c) => c.keyRole === "regular") : null) ?? cols[0];
-		const sql = ddl.createIndexSql(s.name, o.name, first?.name ?? "column_name", p.engine);
-		workspace.openScript(p.id, `Index on ${o.name}`, ddl.toScript([sql], p.engine));
+		const column = first?.name ?? "column_name";
+		const statements = [ddl.createIndexSql(s.name, o.name, column, p.engine)];
+		if (p.engine === "clickhouse") statements.push(ddl.materializeIndexSql(s.name, o.name, column));
+		workspace.openScript(p.id, `Index on ${o.name}`, ddl.toScript(statements, p.engine));
 	}
 
 	async editTable(p: ConnectionProfile, s: SchemaNode, o: ObjectNode) {
@@ -453,7 +456,9 @@ ${command}`);
 					? "The table and its rows are lost. It cannot be undone."
 					: o.kind === "matview" && p.engine === "cassandra"
 						? "The materialized view and its rows are dropped. The base table is not changed."
-						: "It cannot be undone.",
+						: o.kind === "matview" && p.engine === "clickhouse"
+							? "The view stops following its source table. Its rows are dropped too, unless it writes to another table (TO)."
+							: "It cannot be undone.",
 			profile: p,
 			confirmLabel: "Drop",
 			destructive: true,

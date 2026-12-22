@@ -1306,6 +1306,294 @@
 					"sql": "DROP KEYSPACE lq_ddl_schema"
 				}
 			]
+		},
+		"clickhouse": {
+			"schema": "lq_ch",
+			"cleanup": [
+				"DROP DICTIONARY lq_ch.lq_ddl_dict",
+				"DROP VIEW lq_ch.lq_ddl_mv",
+				"DROP VIEW lq_ch.lq_ddl_view",
+				"DROP TABLE lq_ch.lq_ddl_items",
+				"DROP TABLE lq_ch.lq_ddl_items2",
+				"DROP TABLE lq_ch.lq_ddl_copy",
+				"DROP TABLE lq_ch.lq_ddl_nokey",
+				"DROP DATABASE lq_ddl_schema"
+			],
+			"steps": [
+				{
+					"label": "create table",
+					"sql": "CREATE TABLE lq_ch.lq_ddl_items (\n    id UInt64,\n    name String DEFAULT 'x',\n    price Nullable(Decimal(10, 2)),\n    note LowCardinality(Nullable(String)),\n    obsolete String DEFAULT 'z',\n    tags Array(String),\n    at DateTime64(3, 'UTC') DEFAULT toDateTime64('2026-01-02 03:04:05.678', 3, 'UTC'),\n    upper_name String MATERIALIZED upper(name)\n)\nENGINE = MergeTree\nORDER BY (id)"
+				},
+				{
+					"label": "insert rows (1)",
+					"sql": "INSERT INTO lq_ch.lq_ddl_items (id, name, price, note, tags) VALUES (1, 'a', 1.5, 'n1', ['x', 'it\\'s'])"
+				},
+				{
+					"label": "insert rows (2)",
+					"sql": "INSERT INTO lq_ch.lq_ddl_items (id, name, price, note, tags) VALUES (2, 'b', NULL, NULL, [])"
+				},
+				{
+					"label": "materialized column",
+					"sql": "SELECT upper_name FROM lq_ch.lq_ddl_items ORDER BY id",
+					"rows": [
+						"A",
+						"B"
+					]
+				},
+				{
+					"label": "arrays print as literals",
+					"sql": "SELECT tags FROM lq_ch.lq_ddl_items ORDER BY id",
+					"rows": [
+						"['x','it\\'s']",
+						"[]"
+					]
+				},
+				{
+					"label": "add index (1)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items ADD INDEX ix_lq_ddl_items_name name TYPE minmax"
+				},
+				{
+					"label": "add index (2)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items MATERIALIZE INDEX ix_lq_ddl_items_name"
+				},
+				{
+					"label": "alter table (1)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items DROP COLUMN obsolete"
+				},
+				{
+					"label": "alter table (2)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items MODIFY COLUMN name DEFAULT 'y'"
+				},
+				{
+					"label": "alter table (3)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items MODIFY COLUMN price Nullable(Decimal(12, 2))"
+				},
+				{
+					"label": "alter table (4)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items RENAME COLUMN note TO remark"
+				},
+				{
+					"label": "alter table (5)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items MODIFY COLUMN at REMOVE DEFAULT"
+				},
+				{
+					"label": "alter table (6)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items MODIFY COLUMN upper_name LowCardinality(String) MATERIALIZED upper(name)"
+				},
+				{
+					"label": "alter table (7)",
+					"sql": "ALTER TABLE lq_ch.lq_ddl_items ADD COLUMN qty Int32 DEFAULT 7"
+				},
+				{
+					"label": "insert with defaults",
+					"sql": "INSERT INTO lq_ch.lq_ddl_items (id, price) VALUES (3, 3)"
+				},
+				{
+					"label": "new column filled with its default",
+					"sql": "SELECT qty FROM lq_ch.lq_ddl_items ORDER BY id",
+					"rows": [
+						"7",
+						"7",
+						"7"
+					]
+				},
+				{
+					"label": "renamed column kept its values",
+					"sql": "SELECT count(remark) FROM lq_ch.lq_ddl_items",
+					"rows": [
+						"1"
+					]
+				},
+				{
+					"label": "changed default",
+					"sql": "SELECT name FROM lq_ch.lq_ddl_items WHERE id = 3",
+					"rows": [
+						"y"
+					]
+				},
+				{
+					"label": "removed default",
+					"sql": "SELECT toUnixTimestamp64Milli(at) FROM lq_ch.lq_ddl_items WHERE id = 3",
+					"rows": [
+						"0"
+					]
+				},
+				{
+					"label": "the type change kept the expression",
+					"sql": "SELECT upper_name FROM lq_ch.lq_ddl_items WHERE id = 3",
+					"rows": [
+						"Y"
+					]
+				},
+				{
+					"label": "nullable type",
+					"sql": "SELECT toTypeName(price) FROM lq_ch.lq_ddl_items LIMIT 1",
+					"rows": [
+						"Nullable(Decimal(12, 2))"
+					]
+				},
+				{
+					"label": "create view",
+					"sql": "CREATE VIEW lq_ch.lq_ddl_view AS SELECT id, name FROM lq_ch.lq_ddl_items"
+				},
+				{
+					"label": "view DDL round trip",
+					"roundTrip": {
+						"name": "lq_ddl_view",
+						"kind": "view",
+						"drop": "DROP VIEW lq_ch.lq_ddl_view"
+					}
+				},
+				{
+					"label": "recreated view reads",
+					"sql": "SELECT count() FROM lq_ch.lq_ddl_view",
+					"rows": [
+						"3"
+					]
+				},
+				{
+					"label": "drop view",
+					"sql": "DROP VIEW lq_ch.lq_ddl_view"
+				},
+				{
+					"label": "create materialized view",
+					"sql": "CREATE MATERIALIZED VIEW lq_ch.lq_ddl_mv ENGINE = SummingMergeTree ORDER BY name AS SELECT name, count() AS total FROM lq_ch.lq_ddl_items GROUP BY name"
+				},
+				{
+					"label": "materialized view DDL round trip",
+					"roundTrip": {
+						"name": "lq_ddl_mv",
+						"kind": "matview",
+						"drop": "DROP VIEW lq_ch.lq_ddl_mv"
+					}
+				},
+				{
+					"label": "feed the view",
+					"sql": "INSERT INTO lq_ch.lq_ddl_items (id, name) VALUES (4, 'mv'), (5, 'mv')"
+				},
+				{
+					"label": "materialized view follows inserts",
+					"sql": "SELECT total FROM lq_ch.lq_ddl_mv",
+					"rows": [
+						"2"
+					]
+				},
+				{
+					"label": "drop materialized view",
+					"sql": "DROP VIEW lq_ch.lq_ddl_mv"
+				},
+				{
+					"label": "create dictionary",
+					"sql": "CREATE DICTIONARY lq_ch.lq_ddl_dict (id UInt64, name String DEFAULT '') PRIMARY KEY id SOURCE(CLICKHOUSE(DB 'lq_ch' TABLE 'lq_ddl_items')) LIFETIME(0) LAYOUT(FLAT())"
+				},
+				{
+					"label": "dictionary DDL",
+					"ddl": {
+						"name": "lq_ddl_dict",
+						"kind": "dictionary",
+						"contains": "lq_ddl_dict"
+					}
+				},
+				{
+					"label": "drop dictionary",
+					"sql": "DROP DICTIONARY lq_ch.lq_ddl_dict"
+				},
+				{
+					"label": "table DDL round trip",
+					"roundTrip": {
+						"name": "lq_ddl_items",
+						"kind": "table",
+						"drop": "DROP TABLE lq_ch.lq_ddl_items"
+					}
+				},
+				{
+					"label": "recreated table is empty",
+					"sql": "SELECT COUNT(*) FROM lq_ch.lq_ddl_items",
+					"rows": [
+						"0"
+					]
+				},
+				{
+					"label": "fill again",
+					"sql": "INSERT INTO lq_ch.lq_ddl_items (id, name) VALUES (1, 'c'), (1, 'c')"
+				},
+				{
+					"label": "the key may repeat",
+					"sql": "SELECT COUNT(*) FROM lq_ch.lq_ddl_items",
+					"rows": [
+						"2"
+					]
+				},
+				{
+					"label": "rename table",
+					"sql": "RENAME TABLE lq_ch.lq_ddl_items TO lq_ch.lq_ddl_items2"
+				},
+				{
+					"label": "duplicate with rows (1)",
+					"sql": "CREATE TABLE lq_ch.lq_ddl_copy AS lq_ch.lq_ddl_items2"
+				},
+				{
+					"label": "duplicate with rows (2)",
+					"sql": "INSERT INTO lq_ch.lq_ddl_copy SELECT * FROM lq_ch.lq_ddl_items2"
+				},
+				{
+					"label": "copy has the rows",
+					"sql": "SELECT COUNT(*) FROM lq_ch.lq_ddl_copy",
+					"rows": [
+						"2"
+					]
+				},
+				{
+					"label": "drop copy",
+					"sql": "DROP TABLE lq_ch.lq_ddl_copy"
+				},
+				{
+					"label": "duplicate structure",
+					"sql": "CREATE TABLE lq_ch.lq_ddl_copy AS lq_ch.lq_ddl_items2"
+				},
+				{
+					"label": "empty copy",
+					"sql": "SELECT COUNT(*) FROM lq_ch.lq_ddl_copy",
+					"rows": [
+						"0"
+					]
+				},
+				{
+					"label": "truncate",
+					"sql": "TRUNCATE TABLE lq_ch.lq_ddl_items2"
+				},
+				{
+					"label": "truncated",
+					"sql": "SELECT COUNT(*) FROM lq_ch.lq_ddl_items2",
+					"rows": [
+						"0"
+					]
+				},
+				{
+					"label": "drop tables (1)",
+					"sql": "DROP TABLE lq_ch.lq_ddl_copy"
+				},
+				{
+					"label": "drop tables (2)",
+					"sql": "DROP TABLE lq_ch.lq_ddl_items2"
+				},
+				{
+					"label": "create table without key",
+					"sql": "CREATE TABLE lq_ch.lq_ddl_nokey (\n    a Nullable(Int64),\n    b Nullable(String)\n)\nENGINE = MergeTree\nORDER BY tuple()"
+				},
+				{
+					"label": "drop table without key",
+					"sql": "DROP TABLE lq_ch.lq_ddl_nokey"
+				},
+				{
+					"label": "create database",
+					"sql": "CREATE DATABASE lq_ddl_schema"
+				},
+				{
+					"label": "drop database",
+					"sql": "DROP DATABASE lq_ddl_schema"
+				}
+			]
 		}
 	}
 }

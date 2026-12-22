@@ -53,7 +53,7 @@ set -a; source .env.test; set +a
 go test -count=1 ./internal/...
 ```
 
-Each engine's tests run only when its `LQ_*` variables are set; SQLite tests need no server and always run. CI runs the server tests against PostgreSQL 13 and 17, Oracle Database Free, MySQL 8.4, MariaDB 11.4, SQL Server 2022, Redis 7.4, Valkey 8, Apache Cassandra 4.1 and 5.0, and MongoDB 7.0 and 8.0 in containers, so a pull request shows whether a change works on every engine. For a bug fix, add a regression test that fails without the fix.
+Each engine's tests run only when its `LQ_*` variables are set; SQLite tests need no server and always run. CI runs the server tests against PostgreSQL 13 and 17, Oracle Database Free, MySQL 8.4, MariaDB 11.4, SQL Server 2022, Redis 7.4, Valkey 8, Apache Cassandra 4.1 and 5.0, MongoDB 7.0 and 8.0, and ClickHouse 25.8 and 26.8 in containers, so a pull request shows whether a change works on every engine. For a bug fix, add a regression test that fails without the fix.
 
 ## Open a pull request
 

@@ -35,6 +35,7 @@ body:
         - Redis / Valkey
         - Apache Cassandra
         - MongoDB
+        - ClickHouse
         - Not related to a specific database
     validations:
       required: true

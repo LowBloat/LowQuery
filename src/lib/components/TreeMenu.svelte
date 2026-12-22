@@ -43,11 +43,13 @@
 		Download,
 		Upload,
 		FileUp,
+		Layers,
+		BookOpen,
 	} from "@lucide/svelte";
 	import { actions as act, kindName, type MenuTarget } from "../state/actions.svelte";
 	import { transfer } from "../state/transfer.svelte";
 	import { explorer, RELATION_KINDS, REDIS_KINDS } from "../state/explorer.svelte";
-	import { canDrop, hasDdl, schemaWord, templateKinds } from "../sql/ddl";
+	import { canDrop, hasDdl, schemaWord, templateKinds, type TemplateKind } from "../sql/ddl";
 	import { qualified, quoteIdent } from "../sql/ident";
 	import { collectionRef } from "../sql/mongo";
 
@@ -59,7 +61,9 @@
 
 	let { oninsert, onnavigate }: Props = $props();
 
-	const TEMPLATE_ICON = { view: Eye, function: SquareFunction, procedure: Cog, sequence: Hash, type: Shapes, aggregate: Sigma } as const;
+	const TEMPLATE_ICON = { view: Eye, function: SquareFunction, procedure: Cog, sequence: Hash, type: Shapes, aggregate: Sigma, matview: Layers, dictionary: BookOpen } as const;
+	const TEMPLATE_LABEL: Partial<Record<TemplateKind, string>> = { matview: "Materialized view" };
+	const SYSTEM_DATABASES = new Set(["system", "information_schema", "INFORMATION_SCHEMA"]);
 	const SYSTEM_KEYSPACES = new Set(["system", "system_schema", "system_auth", "system_distributed", "system_traces", "system_views", "system_virtual_schema"]);
 
 	function go(fn: () => unknown) {
@@ -130,7 +134,7 @@
 			{#if e !== "sqlite"}
 				<DropdownMenuItem onclick={() => go(() => act.showSessions(p))}>
 					{#snippet icon()}<Activity size={15} />{/snippet}
-					{e === "redis" ? "Connected clients" : "Server sessions"}
+					{e === "redis" ? "Connected clients" : e === "clickhouse" ? "Running queries" : "Server sessions"}
 				</DropdownMenuItem>
 			{:else}
 				<DropdownMenuItem onclick={() => act.revealFile(p)}>
@@ -168,6 +172,7 @@
 			{@const builtIn =
 				(e === "sqlite" && (s.name === "main" || s.name === "temp")) ||
 				(e === "cassandra" && SYSTEM_KEYSPACES.has(s.name)) ||
+				(e === "clickhouse" && SYSTEM_DATABASES.has(s.name)) ||
 				(e === "mongodb" && (s.name === "admin" || s.name === "config" || s.name === "local"))}
 			<DropdownMenuLabel class="lq-menu-label">{s.name}</DropdownMenuLabel>
 			<DropdownMenuItem onclick={() => go(() => act.newQueryIn(p, s))}>
@@ -218,7 +223,7 @@
 						{@const Icon = TEMPLATE_ICON[kind]}
 						<DropdownMenuItem onclick={() => go(() => act.template(p, s, kind))}>
 							{#snippet icon()}<Icon size={15} />{/snippet}
-							{e === "cassandra" && kind === "view" ? "Materialized view" : kind.charAt(0).toUpperCase() + kind.slice(1)}
+							{e === "cassandra" && kind === "view" ? "Materialized view" : (TEMPLATE_LABEL[kind] ?? kind.charAt(0).toUpperCase() + kind.slice(1))}
 						</DropdownMenuItem>
 					{/each}
 				</DropdownMenuSub>
@@ -410,7 +415,7 @@
 							</DropdownMenuSubTrigger>
 						{/snippet}
 						<DropdownMenuItem onclick={() => go(() => act.generate(p, s, o, "select"))}>SELECT</DropdownMenuItem>
-						{#if o.kind !== "matview"}
+						{#if o.kind !== "matview" && o.kind !== "dictionary"}
 							<DropdownMenuItem onclick={() => go(() => act.generate(p, s, o, "insert"))}>INSERT</DropdownMenuItem>
 							<DropdownMenuItem onclick={() => go(() => act.generate(p, s, o, "update"))}>UPDATE</DropdownMenuItem>
 							<DropdownMenuItem onclick={() => go(() => act.generate(p, s, o, "delete"))}>DELETE</DropdownMenuItem>
@@ -419,7 +424,7 @@
 							<DropdownMenuSeparator />
 							<DropdownMenuItem onclick={() => go(() => act.createIndex(p, s, o))}>
 								{#snippet icon()}<ListPlus size={15} />{/snippet}
-								CREATE INDEX
+								{e === "clickhouse" ? "ADD INDEX" : "CREATE INDEX"}
 							</DropdownMenuItem>
 						{/if}
 					</DropdownMenuSub>

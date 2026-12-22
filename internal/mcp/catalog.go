@@ -25,6 +25,7 @@ import (
 
 	"github.com/LowBloat/LowQuery/internal/apperr"
 	"github.com/LowBloat/LowQuery/internal/drivers"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/drivers/mongodb"
 	"github.com/LowBloat/LowQuery/internal/drivers/oracle"
 	"github.com/LowBloat/LowQuery/internal/model"
@@ -136,6 +137,17 @@ func search(ctx context.Context, s drivers.Session, pattern string, limit int) (
 		if found, err = mongoSearch(ctx, s, pattern); err != nil {
 			return nil, err
 		}
+	case model.ClickHouse:
+		tables, columns := clickhouseSearchSQL(pattern, current)
+		t, err := query(ctx, s, tables, limit)
+		if err != nil {
+			return nil, err
+		}
+		c, err := query(ctx, s, columns, limit)
+		if err != nil {
+			return nil, err
+		}
+		found = append(tablesOf(t), columnsOf(c)...)
 	case model.SQLite:
 		if found, err = sqliteSearch(ctx, s, pattern, limit); err != nil {
 			return nil, err
@@ -190,8 +202,8 @@ func search(ctx context.Context, s drivers.Session, pattern string, limit int) (
 // them). schema defaults to the session's current schema; names are exact.
 func foreignKeys(ctx context.Context, s drivers.Session, schema *string, table string) ([]foreignKey, []incomingKey, error) {
 	engine := s.Engine()
-	// Neither Redis, CQL nor MongoDB has foreign keys.
-	if engine == model.Redis || engine == model.Cassandra || engine == model.MongoDB {
+	// Neither Redis, CQL, MongoDB nor ClickHouse has foreign keys.
+	if engine == model.Redis || engine == model.Cassandra || engine == model.MongoDB || engine == model.ClickHouse {
 		return []foreignKey{}, []incomingKey{}, nil
 	}
 	if table == "" {
@@ -274,6 +286,15 @@ func explainPlan(ctx context.Context, s drivers.Session, sql string) (string, er
 			rows = append(rows, planRow{num(0), num(1), cellText(row, 3)})
 		}
 		return sqlitePlanTree(rows), nil
+	case model.ClickHouse:
+		// indexes = 1 adds how many parts and granules each index leaves to
+		// read.
+		const prefix = "EXPLAIN indexes = 1 "
+		r, err := query(ctx, s, prefix+sql, planRows)
+		if err != nil {
+			return "", shifted(err, prefix)
+		}
+		return lines(r, 0), nil
 	}
 	return "", apperr.Internalf("No execution plans for %s.", engine)
 }
@@ -304,7 +325,8 @@ func catalogDialect(engine model.Engine) litDialect {
 		return lSQLServer
 	}
 	// CQL strings are quoted like SQLite's: '..' with '' inside, no
-	// backslash escapes. Redis and Cassandra never reach the SQL builders.
+	// backslash escapes. Redis, Cassandra and ClickHouse never reach the SQL
+	// builders.
 	return lSqlite
 }
 
@@ -635,6 +657,37 @@ func sqliteSearch(ctx context.Context, s drivers.Session, pattern string, limit 
 		columns = append(columns, columnsOf(rc)...)
 	}
 	return append(tables, columns...), nil
+}
+
+// clickhouseSearchSQL builds the ClickHouse table and column queries. The
+// tables a materialized view keeps its rows in (.inner...) are left out, as
+// in the tree.
+func clickhouseSearchSQL(pattern string, current *string) (string, string) {
+	p := "lowerUTF8(" + clickhouse.QuoteText(pattern) + ")"
+	system := make([]string, len(clickhouse.SystemDatabases))
+	for i, name := range clickhouse.SystemDatabases {
+		system[i] = clickhouse.QuoteText(name)
+	}
+	const kind = "multiIf(t.engine LIKE '%MaterializedView', 'materialized view', t.engine LIKE '%View', 'view', " +
+		"t.engine = 'Dictionary', 'dictionary', 'table')"
+	visible := "t.database NOT IN (" + strings.Join(system, ", ") + ") AND NOT startsWith(t.name, '.inner')"
+	inSchema := "1"
+	if current != nil {
+		l := clickhouse.QuoteText(*current)
+		visible = "(t.database = " + l + " OR t.database NOT IN (" + strings.Join(system, ", ") + ")) AND NOT startsWith(t.name, '.inner')"
+		inSchema = "t.database != " + l
+	}
+	filter := func(name string) string { return "position(lowerUTF8(" + name + "), " + p + ") > 0" }
+	rank := func(name string) string {
+		return "multiIf(lowerUTF8(" + name + ") = " + p + ", 0, startsWith(lowerUTF8(" + name + "), " + p + "), 1, 2)"
+	}
+	tables := fmt.Sprintf("SELECT t.database, t.name, %s FROM system.tables AS t WHERE %s AND %s ORDER BY %s, %s, t.database, t.name",
+		kind, visible, filter("t.name"), rank("t.name"), inSchema)
+	columns := fmt.Sprintf("SELECT t.database, t.name, %s, c.name, c.type FROM system.columns AS c "+
+		"INNER JOIN system.tables AS t ON t.database = c.database AND t.name = c.table "+
+		"WHERE %s AND %s ORDER BY %s, %s, t.database, t.name, c.position",
+		kind, visible, filter("c.name"), rank("c.name"), inSchema)
+	return tables, columns
 }
 
 // ---------------------------------------------------------------------------
@@ -1236,6 +1289,8 @@ func checkExplainable(engine model.Engine, sql string) error {
 		allowed = []string{"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "MERGE"}
 	case model.SQLite:
 		allowed = []string{"SELECT", "WITH", "INSERT", "UPDATE", "DELETE", "REPLACE", "VALUES"}
+	case model.ClickHouse:
+		allowed = []string{"SELECT", "WITH", "FROM"}
 	}
 	rest := afterComments(sql, mysql)
 	if rest == "" {
@@ -1245,6 +1300,9 @@ func checkExplainable(engine model.Engine, sql string) error {
 	if !ok {
 		first := drivers.FirstKeywords(rest, 1)
 		ok = len(first) > 0 && slices.Contains(allowed, first[0])
+	}
+	if !ok && engine == model.ClickHouse {
+		return apperr.New(apperr.Invalid, "Only queries can be explained. Pass the statement itself, without EXPLAIN.")
 	}
 	if !ok {
 		listed := ""

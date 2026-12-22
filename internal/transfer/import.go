@@ -4,13 +4,15 @@ package transfer
 // delimiter and header are detected; columns are matched by name; values
 // written the way spreadsheets in many locales write them (`1.234,56`,
 // `31/12/2024`, `sim`) are converted for the column's type. Everything runs
-// in one transaction: an error leaves the table as it was. Cassandra has no
-// transactions: its rows are inserted one statement at a time, and an error
-// leaves the rows written so far.
+// in one transaction: an error leaves the table as it was. Cassandra and
+// ClickHouse have no transactions: their rows are inserted one statement at a
+// time (ClickHouse statements hold thousands of rows), and an error leaves the
+// rows written so far.
 
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -654,9 +656,13 @@ func convert(kind model.ValueKind, v *string) *string {
 	return v
 }
 
+// clickhouseImport makes the server read dates with an offset or a fraction.
+const clickhouseImport = "date_time_input_format = 'best_effort'"
+
 // Import loads the file of req into its table, in one transaction (row by
-// row on Cassandra, by batches of documents on MongoDB: see mongodb.go). ctx cancels it (see Jobs); report receives progress (may
-// be nil).
+// row on Cassandra, by batches of rows on ClickHouse and of documents on
+// MongoDB: see mongodb.go). ctx cancels it (see Jobs); report receives
+// progress (may be nil).
 func Import(ctx context.Context, s drivers.Session, req ImportRequest, report func(Progress)) (*ImportSummary, error) {
 	if ms, ok := s.(*mongodb.Session); ok {
 		return importMongo(ctx, ms, req, report)
@@ -740,8 +746,9 @@ func Import(ctx context.Context, s drivers.Session, req ImportRequest, report fu
 	// CQL has no transactions (SetAutocommit(false) is an error there), and
 	// the INSERTs are not wrapped in BEGIN BATCH either: a batch spanning
 	// partitions is an anti-pattern. Each row is its own statement; the
-	// chunks only group the progress reports.
-	transactional := e != model.Cassandra
+	// chunks only group the progress reports. ClickHouse has none either; each
+	// INSERT of a chunk is all or nothing.
+	transactional := e != model.Cassandra && e != model.ClickHouse
 	wasAutocommit := transactional && s.TxState().Autocommit
 	if wasAutocommit {
 		if _, err := s.SetAutocommit(ctx, false); err != nil {
@@ -758,26 +765,34 @@ func Import(ctx context.Context, s drivers.Session, req ImportRequest, report fu
 			}
 		}
 		if req.Replace {
-			// CQL cannot DELETE without a key.
+			// CQL cannot DELETE without a key, and ClickHouse rewrites the
+			// table to do it.
 			clear := "DELETE FROM"
-			if e == model.Cassandra {
+			switch e {
+			case model.Cassandra:
 				clear = "TRUNCATE"
+			case model.ClickHouse:
+				clear = "TRUNCATE TABLE"
 			}
 			if err := run(clear + " " + target); err != nil {
 				return 0, err
 			}
 		}
 		t := &insertTarget{engine: e, table: target, columns: quoted, kinds: kinds, types: types, keys: keys}
+		if e == model.ClickHouse {
+			t.settings, t.token = clickhouseImport, rand.Text()
+		}
+		chunkRows := max(rowsPerInsert, rowsPerStatement(e))
 		header := 0
 		if data.header {
 			header = 1
 		}
 		done := 0
-		for start := 0; start < len(data.rows); start += rowsPerInsert {
+		for start := 0; start < len(data.rows); start += chunkRows {
 			if ctx.Err() != nil {
 				return done, apperr.CancelledErr()
 			}
-			chunk := data.rows[start:min(start+rowsPerInsert, len(data.rows))]
+			chunk := data.rows[start:min(start+chunkRows, len(data.rows))]
 			rows := make([]model.Row, len(chunk))
 			for i, r := range chunk {
 				row := make(model.Row, len(used))

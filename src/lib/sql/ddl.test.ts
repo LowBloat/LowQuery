@@ -2,6 +2,7 @@ import { describe, expect, it } from "bun:test";
 import {
 	alterTableSql,
 	canDrop,
+	columnDef,
 	createIndexSql,
 	createKeyspaceSql,
 	createSchemaSql,
@@ -18,7 +19,10 @@ import {
 	refreshMatviewSql,
 	renameTableSql,
 	toScript,
+	typeFor,
+	updateSql,
 	useSchemaSql,
+	withoutNullable,
 	type ColumnDraft,
 	type ColumnSpec,
 } from "./ddl";
@@ -249,5 +253,54 @@ describe("Cassandra", () => {
 		}
 		expect(objectTemplate("function", "ks", "cassandra")).toContain("$$");
 		expect(objectTemplate("view", "ks", "cassandra")).toStartWith("CREATE MATERIALIZED VIEW ks.new_view");
+	});
+});
+
+describe("ClickHouse", () => {
+	const base = { defaultValue: "", primaryKey: false, identity: false };
+	const id = { ...base, name: "id", type: "UInt64", nullable: false, primaryKey: true };
+	const note = { ...base, name: "note", type: "String", nullable: true };
+
+	it("writes NULL in the type and the key as ORDER BY", () => {
+		expect(createTableSql("web", "hits", [id, note, { ...note, name: "tags", type: "Array(String)" }], "clickhouse").statements).toEqual([
+			"CREATE TABLE web.hits (\n    id UInt64,\n    note Nullable(String),\n    tags Array(String)\n)\nENGINE = MergeTree\nORDER BY (id)",
+		]);
+		expect(createTableSql("web", "log", [note], "clickhouse").statements[0]).toEndWith("ORDER BY tuple()");
+	});
+
+	it("takes Nullable out of a type and puts it back", () => {
+		expect(withoutNullable("Nullable(Decimal(10, 2))")).toBe("Decimal(10, 2)");
+		expect(withoutNullable("LowCardinality(Nullable(String))")).toBe("LowCardinality(String)");
+		expect(withoutNullable("Array(Nullable(String))")).toBe("Array(Nullable(String))");
+		expect(columnDef({ ...note, type: "LowCardinality(String)" }, "clickhouse")).toBe("note LowCardinality(Nullable(String))");
+		expect(columnDef({ ...note, type: "Nullable(String)", nullable: false }, "clickhouse")).toBe("note Nullable(String)");
+	});
+
+	it("keeps the default when the type changes, and removes it by its kind", () => {
+		const up = { ...note, name: "up", nullable: false, defaultValue: "MATERIALIZED upper(note)" };
+		const edit = (c: object) => alterTableSql("web", "hits", [id, up], [{ ...id, origin: "id" }, { ...up, ...c, origin: "up" }], "clickhouse");
+		expect(edit({ type: "LowCardinality(String)" }).statements).toEqual([
+			"ALTER TABLE web.hits MODIFY COLUMN up LowCardinality(String) MATERIALIZED upper(note)",
+		]);
+		expect(edit({ defaultValue: "" }).statements).toEqual(["ALTER TABLE web.hits MODIFY COLUMN up REMOVE MATERIALIZED"]);
+	});
+
+	it("leaves the key alone", () => {
+		const plan = alterTableSql("web", "hits", [id, note], [{ ...note, origin: "note", primaryKey: true, nullable: false }], "clickhouse");
+		expect(plan.statements.join()).not.toMatch(/DROP COLUMN id|PRIMARY KEY/);
+		expect(plan.warnings.join(" ")).toContain("cannot drop id");
+		expect(plan.warnings.join(" ")).toContain("recreate the table");
+	});
+
+	it("drops, updates and offers what the server has", () => {
+		expect(dropObjectSql("web", "mv", "matview", "clickhouse")).toEqual(["DROP VIEW web.mv"]);
+		expect(updateSql("web", "hits", ["id", "note"], ["id"], "clickhouse")).toBe("ALTER TABLE web.hits\nUPDATE note = ?\nWHERE id = ?");
+		expect(useSchemaSql("web", "clickhouse")).toBe("USE web");
+		expect(canDrop("function", "clickhouse")).toBe(false);
+		expect(typeFor("timestamp", 0, "clickhouse")).toBe("DateTime64(6)");
+		for (const kind of templateKinds("clickhouse")) {
+			const sql = objectTemplate(kind, "web", "clickhouse");
+			expect(splitStatements(sql, "clickhouse").map((s) => s.text)).toEqual([sql]);
+		}
 	});
 });

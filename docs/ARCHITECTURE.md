@@ -40,6 +40,7 @@ LowQuery is a Go desktop app built on Wails v3. The interface is Svelte 5 with t
 | `drivers/redis/` | Redis and Valkey session on `go-redis` |
 | `drivers/cassandra/` | Apache Cassandra session on `gocql` (`apache/cassandra-gocql-driver/v2`) |
 | `drivers/mongodb/` | MongoDB session on the official Go driver (`go.mongodb.org/mongo-driver/v2`): `shell.go` reads mongosh commands, `literal.go` their values, `run.go` turns them into server commands, `format.go` writes BSON as text, `edit.go` saves grid edits |
+| `drivers/clickhouse/` | ClickHouse session on the HTTP interface with `net/http`: `tsv.go` reads the rows the server formats, `errors.go` its error text, `sqltext.go` what a statement needs and the value literals, `catalog.go` the schema browser |
 | `drivers/fixtures/` | Runs the SQL the interface writes (grid sort and filter, tree actions) against each real database |
 | `mcp/` | `lowquery mcp`: MCP server over stdio for AI agents (`server.go` protocol and sessions, `tools.go`, `guard.go` statement checks, `catalog.go` search/foreign keys/plans per engine, `audit.go` activity log); see [AI.md](AI.md) |
 | `transfer/` | Export to SQL, CSV and JSON and import from CSV and JSON (`export.go`, `import.go`, `sql.go` literals, `catalog.go` generated and identity columns, foreign key order) |
@@ -126,6 +127,18 @@ Driver tests against real servers live next to each driver (`integration_test.go
 - The tree lists databases as schemas and collections and views as objects (system collections left out); a collection's columns are the fields of its first 100 documents. `object_ddl` writes `db.createCollection(...)` with the collection's options and its `createIndex` commands, or `db.createView(...)`.
 - Export writes a mongosh script (`.js`: collections, indexes, views, `insertMany` with every document), Extended JSON (relaxed like `mongoexport`, but longs keep `$numberLong` so they come back as longs) or CSV with a column per field. Import inserts JSON documents as they are and CSV rows as documents typed by their values, in batches of 500 without a transaction.
 
+### ClickHouse
+
+- The session speaks the HTTP interface with Go's own `net/http`, so there is no driver dependency and it works with self-hosted servers, ClickHouse Cloud and the usual proxies. TLS `prefer` tries HTTPS and falls back to HTTP when the server does not speak TLS.
+- Rows come as `TabSeparatedWithNamesAndTypes`: the server writes every value, so integers up to 256 bits and decimals keep their digits, arrays, maps and tuples are literals that can be pasted back, and types newer than LowQuery still show. A statement with its own `FORMAT` clause shows the text it returns.
+- The row limit is the server's `limit` setting (limit + 1). A user who may not change settings gets the same result: the response is closed after the last row needed.
+- A query with a row limit is answered only once it ends (`wait_end_of_query`), so an error is an error and never half a result. Exports are streamed; an error the server writes after the first rows (the `__exception__` block, with a tag, or without one on 25.8, or the bare text of older servers) is recognized and never taken for a row.
+- Requests are independent. The current database travels with each one, and `USE` is handled by the session after checking that the database exists. The first `SET` or temporary table opens a server session (`session_id`) that later requests share.
+- Cancel closes the request and sends `KILL QUERY` for its `query_id`.
+- There are no transactions (the controls are hidden) and results are never editable: the primary key only orders a table, so rows may repeat it and none can be addressed. Rows are changed with `ALTER TABLE ... UPDATE` or `DELETE FROM`; a message says when a mutation goes on in the background.
+- The tree lists tables, views, materialized views and dictionaries; the `.inner` tables where materialized views keep their rows are left out.
+- Exports write up to 10,000 rows per `INSERT` (each one becomes a part of the table). Replicated tables drop a block of rows equal to a recent one, taking it for a retry, so imports and the later blocks of a script carry an `insert_deduplication_token` of their own. A schema export leaves out the rows of tables that read them from somewhere else (Distributed, Merge, Kafka, URL...) with a warning, and creates materialized views that write to another table after the rows, so those rows are not written twice. Imports send blocks of 10,000 rows without a transaction, so a failed import leaves the blocks already written.
+
 ## Interface side (`src`)
 
 | Path | Responsibility |
@@ -164,6 +177,7 @@ Driver tests against real servers live next to each driver (`integration_test.go
 | SQLite | The statements kept in `sqlite_schema` for the table, its indexes and triggers |
 | Apache Cassandra | `system_schema`: `CREATE TABLE` with its primary key, clustering order and options followed by the table's `CREATE INDEX` statements; materialized views, types, functions, aggregates, indexes and keyspaces |
 | MongoDB | `listCollections` and `listIndexes`: `db.createCollection` with the collection's options (validator, capped, time series...) and its `createIndex` commands; `db.createView` with the view's pipeline |
+| ClickHouse | `SHOW CREATE TABLE`, `DICTIONARY` and `DATABASE` |
 
 The statements the menus and the table designer run come from `lib/sql/ddl.ts`. They run one at a time on the tree's session (never a tab's, so an open transaction in a tab is not touched), and every one is shown before it runs. `lib/sql/ddl.fixtures.json` holds them for a fixed scenario per dialect; `internal/drivers/fixtures` runs that scenario on every database in CI, including a round trip of the DDL each driver reads back (drop the object, run its DDL, compare the columns).
 
@@ -192,6 +206,7 @@ A result is editable only when the driver can prove which table row each grid ro
 | SQLite | Column metadata (`sqlite3_column_table_name`) checked against `EXPLAIN QUERY PLAN`; `rowid` works as the key of a table without one | Compound selects, more than one table scan, results without the key |
 | Apache Cassandra | The table of each result column (the result metadata names it); keys from `system_schema.columns` | Several tables, aliases, counters, materialized views, system tables, results without the whole primary key |
 | MongoDB | A `find` or `findOne` on one collection; documents are matched by `_id` and fields set with `$set`, converted back to the column's BSON type | `aggregate`, views, system collections, projections that compute or reshape fields, results without `_id` |
+| ClickHouse | — | Always: tables have no unique key |
 
 `apply_changes` receives the target and a list of updates (old key plus new values), deletes and inserts. Each driver builds one statement per change with quoted, schema-qualified names and binds every value, converting the text the grid shows back into the column type the engine's own way (typed binds or explicit conversions that do not depend on session date or number formats). Every UPDATE and DELETE must touch exactly one row. With autocommit on the whole save is one transaction; inside an open transaction it runs behind a savepoint, so a failed save is undone without losing earlier work. After saving, the interface runs the query again to show what the database now holds.
 

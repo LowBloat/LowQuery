@@ -25,6 +25,8 @@ const BASE: Record<SqlDialect, string> = {
 		"SELECT 1 AS id, N'Alpha' AS name, CAST('2026-10-22' AS date) AS created\nUNION ALL SELECT 2, N'beta', CAST('2025-01-05' AS date)\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, N'it''s', CAST('2026-10-01' AS date)",
 	sqlite:
 		"SELECT 1 AS id, 'Alpha' AS name, '2026-10-22' AS created\nUNION ALL SELECT 2, 'beta', '2025-01-05'\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it''s', '2026-10-01'",
+	clickhouse:
+		"SELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')",
 };
 
 // Result column names as each database reports them.

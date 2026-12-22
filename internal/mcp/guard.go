@@ -34,6 +34,7 @@ const (
 	dSQLServer
 	dSqlite
 	dCassandra
+	dClickHouse
 )
 
 func dialectOf(engine model.Engine) sqlDialect {
@@ -48,6 +49,8 @@ func dialectOf(engine model.Engine) sqlDialect {
 		return dSQLServer
 	case model.Cassandra:
 		return dCassandra
+	case model.ClickHouse:
+		return dClickHouse
 	}
 	// SQLite; Redis and MongoDB never reach the SQL lexer.
 	return dSqlite
@@ -172,7 +175,7 @@ func isWordStart(c byte) bool {
 func isWordChar(c byte, d sqlDialect) bool {
 	return isASCIIAlnum(c) ||
 		c == '_' ||
-		c >= 0x80 ||
+		(c >= 0x80 && d != dClickHouse) ||
 		(c == '$' && d != dSqlite && d != dCassandra) ||
 		(c == '#' && (d == dOracle || d == dSQLServer))
 }
@@ -299,6 +302,18 @@ func unicodeSpace(sql string, i int) int {
 	return 0
 }
 
+// curlyClose is the quote that ends a run opened by the typographic quote at
+// i, which ClickHouse reads as ' and " ("" when there is none).
+func curlyClose(sql string, i int) string {
+	switch {
+	case strings.HasPrefix(sql[i:], "\u2018"):
+		return "\u2019"
+	case strings.HasPrefix(sql[i:], "\u201c"):
+		return "\u201d"
+	}
+	return ""
+}
+
 func lineEnd(b []byte, i int) int {
 	if p := bytes.IndexByte(b[i:], '\n'); p >= 0 {
 		return i + p
@@ -350,7 +365,9 @@ func lex(sql string, d sqlDialect, backslash bool) ([]token, error) {
 				push(punct(c), i+1)
 				i++
 			}
-		case (c == '#' && d == dMysql) || (c == '/' && hasNext && next == '/' && d == dCassandra):
+		case (c == '#' && d == dMysql) || (c == '/' && hasNext && next == '/' && (d == dCassandra || d == dClickHouse)):
+			i = lineEnd(b, i)
+		case c == '#' && d == dClickHouse && (next == ' ' || next == '!'):
 			i = lineEnd(b, i)
 		case c == '/' && hasNext && next == '*':
 			if d == dMysql && ((i+2 < len(b) && b[i+2] == '!') ||
@@ -358,7 +375,7 @@ func lex(sql string, d sqlDialect, backslash bool) ([]token, error) {
 				return nil, errors.New("MySQL executable comments (/*! ... */) are not accepted; write the SQL plainly.")
 			}
 			var err error
-			if i, err = skipBlockComment(b, i, d == dPostgres || d == dSQLServer); err != nil {
+			if i, err = skipBlockComment(b, i, d == dPostgres || d == dSQLServer || d == dClickHouse); err != nil {
 				return nil, err
 			}
 		case c == '/' && d == dOracle && slashAlone(b, i):
@@ -372,16 +389,31 @@ func lex(sql string, d sqlDialect, backslash bool) ([]token, error) {
 			push(tok{kind: tQuoted}, i)
 		case c == '"':
 			var err error
-			if i, err = skipQuoted(b, i, '"', backslash && d == dMysql); err != nil {
+			if i, err = skipQuoted(b, i, '"', backslash && (d == dMysql || d == dClickHouse)); err != nil {
 				return nil, err
 			}
 			push(tok{kind: tQuoted}, i)
-		case c == '`' && (d == dMysql || d == dSqlite):
+		case c == '`' && (d == dMysql || d == dSqlite || d == dClickHouse):
 			var err error
-			if i, err = skipQuoted(b, i, '`', false); err != nil {
+			if i, err = skipQuoted(b, i, '`', d == dClickHouse); err != nil {
 				return nil, err
 			}
 			push(tok{kind: tQuoted}, i)
+		case d == dClickHouse && c >= 0x80:
+			// Bare names are ASCII there; curly quotes work as the straight
+			// ones do, without escapes.
+			_, n := utf8.DecodeRuneInString(sql[i:])
+			if end := curlyClose(sql, i); end != "" {
+				p := strings.Index(sql[i+n:], end)
+				if p < 0 {
+					return nil, errUnterminated
+				}
+				i += n + p + len(end)
+				push(tok{kind: tQuoted}, i)
+			} else {
+				push(punct(c), i+n)
+				i += n
+			}
 		case c == '[' && (d == dSQLServer || d == dSqlite):
 			// `]]` stands for `]` inside the name.
 			j := i + 1
@@ -411,7 +443,7 @@ func lex(sql string, d sqlDialect, backslash bool) ([]token, error) {
 				i++
 				push(punct(c), i)
 			}
-		case c == '$' && d == dPostgres:
+		case c == '$' && (d == dPostgres || d == dClickHouse):
 			end, ok, err := skipDollarQuote(b, i)
 			if err != nil {
 				return nil, err
@@ -436,7 +468,7 @@ func lex(sql string, d sqlDialect, backslash bool) ([]token, error) {
 		case isWordStart(c):
 			start := i
 			for i < len(b) {
-				if b[i] >= 0x80 {
+				if b[i] >= 0x80 && d != dClickHouse {
 					if unicodeSpace(sql, i) > 0 {
 						break
 					}
@@ -535,11 +567,12 @@ func isCQLBatchOpen(group []token) bool {
 // where it ends.
 func splitOne(toks []token, sql string, d sqlDialect) ([]tok, int, error) {
 	// CQL function bodies are $$...$$ strings, so only batches span `;`.
+	// ClickHouse functions are one expression.
 	var block bool
 	switch d {
 	case dOracle:
 		block = oracle.IsPLSQL(sql)
-	case dCassandra:
+	case dCassandra, dClickHouse:
 		block = false
 	default:
 		block = isRoutine(toks)
@@ -582,8 +615,11 @@ func oneStatement(sql string, engine model.Engine) (*checked, error) {
 	// MySQL reads \' as an escape unless NO_BACKSLASH_ESCAPES is set: the
 	// text must be one statement both ways.
 	modes := []bool{false}
-	if d == dMysql {
+	switch d {
+	case dMysql:
 		modes = []bool{true, false}
+	case dClickHouse:
+		modes = []bool{true}
 	}
 	views := [][]tok{}
 	cut := 0
@@ -779,6 +815,34 @@ func checkCQLView(first string, toks []tok) error {
 	return fmt.Errorf("%s is not a read statement; CQL reads are SELECT and LIST.", first)
 }
 
+// checkClickHouseView: the server itself refuses writes on read-only
+// connections (readonly = 1), so this only has to keep out what still acts:
+// WITH ... INSERT, INTO OUTFILE, EXPLAIN ANALYZE (which runs the statement)
+// and the function that takes the next number of a series. SHOW and EXISTS
+// only report, so SHOW CREATE TABLE is fine.
+func checkClickHouseView(first string, toks []tok) error {
+	ws := words(toks)
+	switch first {
+	case "SHOW", "EXISTS":
+	case "SELECT", "WITH", "FROM", "DESCRIBE", "DESC", "EXPLAIN":
+		if first == "EXPLAIN" && len(ws) > 1 && ws[1] == "ANALYZE" {
+			return errors.New("EXPLAIN ANALYZE runs the statement; use the explain tool for the plan.")
+		}
+		for _, w := range ws {
+			switch w {
+			case "INSERT", "GENERATESERIALID":
+				return fmt.Errorf("%s is not allowed in a read statement.", w)
+			}
+		}
+	default:
+		return fmt.Errorf("%s is not a read statement.", first)
+	}
+	if slices.Contains(ws, "OUTFILE") {
+		return errors.New("INTO OUTFILE is not allowed in a read statement.")
+	}
+	return nil
+}
+
 func checkView(toks []tok, engine model.Engine) error {
 	first := firstWord(toks)
 	if first == "" {
@@ -786,6 +850,9 @@ func checkView(toks []tok, engine model.Engine) error {
 	}
 	if engine == model.Cassandra {
 		return checkCQLView(first, toks)
+	}
+	if engine == model.ClickHouse {
+		return checkClickHouseView(first, toks)
 	}
 	allowed := false
 	switch first {
@@ -828,8 +895,9 @@ func checkView(toks []tok, engine model.Engine) error {
 }
 
 // checkRead accepts SELECT, WITH, SHOW, DESCRIBE, EXPLAIN (without
-// ANALYZE), VALUES, TABLE and reading PRAGMAs (CQL: SELECT and LIST); the
-// error says why the text is not a read.
+// ANALYZE), VALUES, TABLE and reading PRAGMAs (CQL: SELECT and LIST;
+// ClickHouse: also FROM and EXISTS); the error says why the text is not a
+// read.
 func checkRead(stmt *checked, engine model.Engine) error {
 	for _, v := range stmt.views {
 		if err := checkView(v, engine); err != nil {
@@ -862,6 +930,8 @@ func checkWrite(stmt *checked, engine model.Engine) error {
 		// later calls.
 		case first == "USE" && engine == model.Cassandra:
 			return errors.New("USE changes the session keyspace; qualify names as keyspace.table instead.")
+		case first == "USE" && engine == model.ClickHouse:
+			return errors.New("USE changes the session database; qualify names as database.table instead.")
 		case first == "BEGIN":
 			switch engine {
 			case model.Oracle:
