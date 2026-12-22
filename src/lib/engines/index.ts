@@ -33,7 +33,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "postgres",
 		label: "PostgreSQL",
-		driver: "Native protocol (tokio-postgres)",
+		driver: "Native protocol (pgx)",
 		color: "#4169E1",
 		logo: { path: POSTGRESQL_PATH },
 		defaultPort: 5432,
@@ -44,7 +44,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "oracle",
 		label: "Oracle",
-		driver: "Official thin driver, no Oracle Client needed",
+		driver: "Thin driver (go-ora), no Oracle Client needed",
 		color: "#C74634",
 		logo: { glyph: "oracle" },
 		defaultPort: 1521,
@@ -55,7 +55,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "mysql",
 		label: "MySQL",
-		driver: "Native protocol (mysql_async)",
+		driver: "Native protocol (go-sql-driver)",
 		color: "#4479A1",
 		logo: { path: MYSQL_PATH },
 		defaultPort: 3306,
@@ -66,7 +66,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "mariadb",
 		label: "MariaDB",
-		driver: "Native protocol (mysql_async)",
+		driver: "Native protocol (go-sql-driver)",
 		color: "#003545",
 		logo: { path: MARIADB_PATH },
 		defaultPort: 3306,
@@ -77,7 +77,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "sqlserver",
 		label: "SQL Server",
-		driver: "Native TDS protocol (Tiberius), Azure SQL included",
+		driver: "Native TDS protocol (go-mssqldb), Azure SQL included",
 		color: "#CC2927",
 		logo: { glyph: "sqlserver" },
 		defaultPort: 1433,
@@ -99,7 +99,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "redis",
 		label: "Redis",
-		driver: "RESP3 protocol (redis-rs), Valkey included",
+		driver: "RESP3 protocol (go-redis), Valkey included",
 		color: "#FF4438",
 		logo: { path: REDIS_PATH },
 		defaultPort: 6379,
@@ -111,7 +111,7 @@ export const ENGINES: EngineInfo[] = [
 	{
 		id: "cassandra",
 		label: "Apache Cassandra",
-		driver: "Native CQL protocol (scylla), Cassandra 3.x to 5.x",
+		driver: "Native CQL protocol (gocql), Cassandra 3.x to 5.x",
 		color: "#1287B1",
 		logo: { path: CASSANDRA_PATH },
 		defaultPort: 9042,
