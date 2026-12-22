@@ -634,7 +634,7 @@ func applyJDBC(url string, p *model.ConnectionProfile) *urlError {
 		if _, ok := stripPrefixFold(rest, "jtds:sybase:"); ok {
 			return &urlError{unsupported: "Sybase"}
 		}
-	case "postgresql", "mariadb", "sqlserver", "sqlite", "cassandra":
+	case "postgresql", "mariadb", "sqlserver", "sqlite", "cassandra", "clickhouse", "ch":
 	default:
 		return &urlError{unsupported: productName(scheme)}
 	}
@@ -715,8 +715,6 @@ func productName(scheme string) string {
 	switch scheme {
 	case "db2", "as400":
 		return "DB2"
-	case "clickhouse", "ch":
-		return "ClickHouse"
 	case "h2":
 		return "H2"
 	case "hsqldb":

@@ -141,3 +141,29 @@ func TestJDBCSmallParsers(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+func TestJDBCClickHouseForms(t *testing.T) {
+	for _, c := range []struct {
+		url, host, database, user string
+		port                      uint16
+		ssl                       model.SslMode
+	}{
+		{"jdbc:clickhouse://h:8123/web?user=ana", "h", "web", "ana", 8123, model.SslDisable},
+		{"jdbc:ch://h", "h", "", "", 8123, model.SslDisable},
+		{"jdbc:ch:https://h/web", "h", "web", "", 8443, model.SslVerifyFull},
+		{"jdbc:clickhouse:http://h1,h2:9999/web", "h1", "web", "", 8123, model.SslDisable},
+		{"jdbc:clickhouse://h?ssl=true&sslmode=none&database=web", "h", "web", "", 8443, model.SslRequire},
+		{"jdbc:clickhouse://[::1]:18123/", "::1", "", "", 18123, model.SslDisable},
+	} {
+		p := parseURL(t, c.url)
+		if p.Engine != model.ClickHouse || p.Host != c.host || p.Database != c.database || p.User != c.user || p.Port != c.port || p.SslMode != c.ssl {
+			t.Errorf("%s: %+v", c.url, p)
+		}
+	}
+	for _, url := range []string{"jdbc:ch:grpc://h:9100/web", "jdbc:clickhouse:h/web"} {
+		q := model.DefaultProfile()
+		if applyURL(url, &q) == nil {
+			t.Errorf("accepted %s", url)
+		}
+	}
+}

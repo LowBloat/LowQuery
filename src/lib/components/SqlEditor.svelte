@@ -28,6 +28,7 @@
 	} from "@codemirror/autocomplete";
 	import { highlightSelectionMatches, searchKeymap, search } from "@codemirror/search";
 	import { sql, PostgreSQL, PLSQL, MySQL, MariaSQL, MSSQL, SQLite, Cassandra, type SQLDialect, type SQLNamespace } from "@codemirror/lang-sql";
+	import { ClickHouse, clickhouseCompletion } from "../sql/clickhouse";
 	import { tags as t } from "@lezer/highlight";
 	import type { Engine } from "../api";
 	import { redisSupport } from "../engines/redis-language";
@@ -137,6 +138,7 @@
 		redis: PostgreSQL,
 		cassandra: Cassandra,
 		mongodb: PostgreSQL,
+		clickhouse: ClickHouse,
 	};
 
 	/** The hint of an empty editor, in each engine's terms. */
@@ -167,6 +169,7 @@
 			schema: ns,
 			defaultSchema: def,
 			upperCaseKeywords: false,
+			keywordCompletion: e === "clickhouse" ? clickhouseCompletion : undefined,
 		});
 	}
 

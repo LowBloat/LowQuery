@@ -14,13 +14,16 @@ package mcp
 //     LQ_CASSANDRA_PASSWORD, LQ_CASSANDRA_DC
 //   - MongoDB: LQ_MONGODB_HOST, LQ_MONGODB_PORT (27017), LQ_MONGODB_USER,
 //     LQ_MONGODB_PASSWORD
+//   - ClickHouse (clickhouse_test.go): LQ_CLICKHOUSE_HOST, LQ_CLICKHOUSE_PORT
+//     (8123), LQ_CLICKHOUSE_USER, LQ_CLICKHOUSE_PASSWORD
 //
 // Each test writes a connections.json with a read, an off and a write
 // profile for the same server, creates objects named lq_mcp_e2e_<run>_*
 // through the write connection and drops them at the end, also when a check
-// fails (Cassandra: the keyspace lq_mcp_e2e_<run>; MongoDB: collections in the
-// database lq_mcp_e2e). The SQL below is written
-// with the bare lq_mcp_e2e prefix; the harness adds the run tag.
+// fails (Cassandra and ClickHouse: the keyspace or database
+// lq_mcp_e2e_<run>; MongoDB: collections in the database lq_mcp_e2e). The SQL
+// below is written with the bare lq_mcp_e2e prefix; the harness adds the run
+// tag.
 
 import (
 	"context"

@@ -110,7 +110,7 @@ func TestDataGripProjectFileWithLocalSettings(t *testing.T) {
 		t.Fatalf("%+v", redis)
 	}
 
-	if got := skipped(t, p, "warehouse"); got != "ClickHouse is not supported by LowQuery." {
+	if got := skipped(t, p, "warehouse"); got != "Snowflake is not supported by LowQuery." {
 		t.Fatal(got)
 	}
 	if got := skipped(t, p, "no-url"); got != "Has no JDBC URL." {
@@ -124,6 +124,35 @@ func TestDataGripProjectFileWithLocalSettings(t *testing.T) {
 	}
 	if len(p.notes) != 1 || !strings.Contains(p.notes[0], "keychain") {
 		t.Fatalf("%v", p.notes)
+	}
+}
+
+func TestDataGripClickHouseDataSource(t *testing.T) {
+	fakeHome(t)
+	path := writeFile(t, t.TempDir(), "app/.idea/dataSources.xml", `<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="DataSourceManagerImpl" format="xml" multifile-model="true">
+    <data-source source="LOCAL" name="events" uuid="ch-1">
+      <driver-ref>clickhouse</driver-ref>
+      <jdbc-driver>com.clickhouse.jdbc.ClickHouseDriver</jdbc-driver>
+      <jdbc-url>jdbc:clickhouse://ch.local:8123/events</jdbc-url>
+    </data-source>
+    <data-source source="LOCAL" name="cloud" uuid="ch-2">
+      <jdbc-url>jdbc:ch:https://abc.clickhouse.cloud:8443</jdbc-url>
+    </data-source>
+  </component>
+</project>`)
+	p, err := parseDataGrip(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := find(t, p, "ch-1").Profile
+	if c.Engine != model.ClickHouse || c.Host != "ch.local" || c.Port != 8123 || c.Database != "events" || c.SslMode != model.SslDisable {
+		t.Fatalf("%+v", c)
+	}
+	c = find(t, p, "ch-2").Profile
+	if c.Engine != model.ClickHouse || c.Host != "abc.clickhouse.cloud" || c.Port != 8443 || c.SslMode != model.SslVerifyFull {
+		t.Fatalf("%+v", c)
 	}
 }
 

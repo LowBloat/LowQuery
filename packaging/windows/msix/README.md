@@ -25,6 +25,6 @@ CI installs the package with a throwaway certificate, checks the alias, that the
 2. In Partner Center, open LowQuery → **Start your submission** (or update the last one) → **Packages**, and upload the `.msix`.
 3. Under **Submission options → Restricted capabilities**, Partner Center asks why the package needs `runFullTrust`. Answer:
 
-   > LowQuery is a desktop SQL client: a Win32 executable written in Go that uses WebView2 for its interface. It runs as a full-trust desktop app to open TCP connections to the user's database servers (PostgreSQL, Oracle, MySQL, SQL Server, Redis, Cassandra), read and write local SQLite files the user picks, store passwords in Windows Credential Manager, and start its own MCP server process (lowquery mcp) when an AI client the user configured launches it.
+   > LowQuery is a desktop SQL client: a Win32 executable written in Go that uses WebView2 for its interface. It runs as a full-trust desktop app to open TCP connections to the user's database servers (PostgreSQL, Oracle, MySQL, SQL Server, Redis, Cassandra, MongoDB, ClickHouse), read and write local SQLite files the user picks, store passwords in Windows Credential Manager, and start its own MCP server process (lowquery mcp) when an AI client the user configured launches it.
 
 4. On the first submission, fill in the Store listing: description, screenshots, category (Developer tools), privacy policy URL `https://lowbloat.app/en/privacy/#lowquery`, and age rating. Leave pricing at Free.

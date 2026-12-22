@@ -119,6 +119,24 @@ line \ back; -- x', 123456789012345678901234567890, 1234567890.0987654321, '2024
 			},
 			compare: "id, name, big, amount, born, seen, flag, data, uid, nums, tags, scores",
 		}
+	case model.ClickHouse:
+		return roundTripCase{
+			create: `CREATE TABLE lq_schema.lq_xfer (
+                id UInt32, name Nullable(String), big UInt256, amount Decimal(38, 10), born Date32,
+                seen DateTime64(3, 'UTC'), flag Bool, code FixedString(4), kind Enum8('a' = 1, 'it''s' = 2),
+                uid UUID, ip IPv4, nums Array(Nullable(Int32)), scores Map(String, Float64),
+                pair Tuple(x Int8, y String), low LowCardinality(String), total Decimal(38, 10) MATERIALIZED amount * 2)
+                ENGINE = MergeTree ORDER BY id`,
+			fill: []string{
+				`INSERT INTO lq_schema.lq_xfer VALUES (1, 'it''s "quoted"
+line \\ back; -- x', 123456789012345678901234567890, 1234567890.0987654321, '2024-02-29',
+                 '2024-02-29 13:45:10.250', true, 'ab', 'it''s', '123e4567-e89b-12d3-a456-426614174000', '10.0.0.1',
+                 [3, NULL, 2], {'k': 1.5, 'it''s': -2}, (1, 'a,b'), 'x')`,
+				`INSERT INTO lq_schema.lq_xfer (id, name, amount, born, nums) VALUES
+                 (2, 'Ação ☃', -0.5, '1999-12-31', []), (3, NULL, 0, '2100-01-01', [1])`,
+			},
+			compare: "id, name, big, amount, born, seen, flag, code, kind, uid, ip, nums, scores, pair, low, total",
+		}
 	}
 	return roundTripCase{
 		create: `CREATE TABLE lq_schema.lq_xfer (
@@ -146,6 +164,8 @@ func dialect(e model.Engine) string {
 		return "sqlserver"
 	case model.Cassandra:
 		return "cassandra"
+	case model.ClickHouse:
+		return "clickhouse"
 	}
 	return "sqlite"
 }

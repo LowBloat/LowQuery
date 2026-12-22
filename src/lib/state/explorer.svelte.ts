@@ -27,7 +27,7 @@ export interface ProfileTree {
 }
 
 /** Objects with columns to expand. */
-export const RELATION_KINDS = new Set(["table", "view", "matview", "foreign", "collection"]);
+export const RELATION_KINDS = new Set(["table", "view", "matview", "foreign", "collection", "dictionary"]);
 
 /** Redis key types, listed by the tree and previewed with their own command. */
 export const REDIS_KINDS = new Set(["string", "hash", "list", "set", "zset", "stream", "json"]);

@@ -65,6 +65,14 @@
 		}),
 	);
 
+	/** ClickHouse answers TLS on its own port: a default port follows the TLS choice. */
+	function tlsPort() {
+		if (form?.engine !== "clickhouse") return;
+		const tls = form.sslMode === "require" || form.sslMode === "verify-full";
+		if (tls && form.port === 8123) form.port = 8443;
+		else if (form.sslMode === "disable" && form.port === 8443) form.port = 8123;
+	}
+
 	const oracleTypeItems = [
 		{ value: "service", label: "Service name" },
 		{ value: "sid", label: "SID" },
@@ -445,6 +453,15 @@
 									required
 									autocomplete="off"
 								/>
+							{:else if form.engine === "clickhouse"}
+								<TextField
+									label="Host"
+									placeholder="localhost"
+									description="LowQuery uses the HTTP port: 8123, or 8443 with TLS. ClickHouse Cloud needs TLS."
+									bind:value={form.host}
+									required
+									autocomplete="off"
+								/>
 							{:else}
 								<TextField label="Host" bind:value={form.host} required autocomplete="off" />
 							{/if}
@@ -472,6 +489,8 @@
 									? "FREEPDB1"
 									: form.engine === "mongodb"
 										? "Optional, test by default"
+									: form.engine === "clickhouse"
+										? "Optional, the user's default"
 									: form.engine === "mysql" || form.engine === "mariadb" || form.engine === "cassandra"
 										? "Optional"
 										: form.engine === "redis"
@@ -493,9 +512,10 @@
 						{/if}
 						{#if form.engine !== "oracle" && !(form.engine === "mongodb" && mongoUri)}
 							<Select
-								label={form.engine === "sqlserver" ? "Encryption" : form.engine === "redis" || form.engine === "cassandra" || form.engine === "mongodb" ? "TLS" : "SSL"}
+								label={form.engine === "sqlserver" ? "Encryption" : form.engine === "redis" || form.engine === "cassandra" || form.engine === "mongodb" || form.engine === "clickhouse" ? "TLS" : "SSL"}
 								options={sslOptions}
 								bind:value={form.sslMode}
+								onchange={tlsPort}
 							/>
 						{/if}
 					</FormSection>
@@ -515,7 +535,7 @@
 						{#if needsCredentials}
 							<TextField
 								label={form.engine === "redis" ? "User (ACL)" : "User"}
-								placeholder={form.engine === "redis" ? "Optional, default user" : form.engine === "cassandra" || form.engine === "mongodb" ? "Optional, when authentication is enabled" : ""}
+								placeholder={form.engine === "redis" ? "Optional, default user" : form.engine === "cassandra" || form.engine === "mongodb" ? "Optional, when authentication is enabled" : form.engine === "clickhouse" ? "default" : ""}
 								bind:value={form.user}
 								autocomplete="off"
 							/>

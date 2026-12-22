@@ -168,6 +168,18 @@ func TestDBeaverFullProject(t *testing.T) {
 		t.Fatalf("%+v", cassURL.Profile)
 	}
 
+	ch := find(t, p, "com_clickhouse-6e7f")
+	if ch.Profile.Engine != model.ClickHouse || ch.Profile.Host != "ch" || ch.Profile.Port != 8443 || ch.Profile.Database != "web" {
+		t.Fatalf("%+v", ch.Profile)
+	}
+	if ch.Profile.SslMode != model.SslRequire || len(ch.Warnings) != 0 {
+		t.Fatalf("%+v", ch)
+	}
+	chURL := find(t, p, "yandex_clickhouse-7f80")
+	if chURL.Profile.Engine != model.ClickHouse || chURL.Profile.Host != "ch2" || chURL.Profile.Port != 8443 || chURL.Profile.SslMode != model.SslVerifyFull {
+		t.Fatalf("%+v", chURL.Profile)
+	}
+
 	customPG := find(t, p, "custom-pg-1a1a")
 	if customPG.Profile.Engine != model.Postgres || customPG.Profile.Host != "custom" || customPG.Profile.Port != 6543 {
 		t.Fatalf("%+v", customPG.Profile)
@@ -183,7 +195,7 @@ func TestDBeaverFullProject(t *testing.T) {
 			t.Fatalf("%s: %q", name, got)
 		}
 	}
-	if len(p.candidates) != 16 || len(p.passwords) != 4 {
+	if len(p.candidates) != 18 || len(p.passwords) != 4 {
 		t.Fatalf("%d candidates, %d passwords", len(p.candidates), len(p.passwords))
 	}
 	// Tunnel credentials are not connection passwords.

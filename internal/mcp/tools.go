@@ -132,7 +132,7 @@ func toolList(version string) obj {
 		toolDef(
 			"list_schemas",
 			"List schemas",
-			"Lists the schemas (databases on MySQL, attached databases on SQLite, keyspaces on Cassandra, databases on MongoDB, db0... on Redis) of a connection, and the current one.",
+			"Lists the schemas (databases on MySQL, MongoDB and ClickHouse, attached databases on SQLite, keyspaces on Cassandra, db0... on Redis) of a connection, and the current one.",
 			object(obj{{"connection", connectionProp()}}, "connection"),
 			obj{
 				{"type", "object"},
@@ -168,7 +168,7 @@ func toolList(version string) obj {
 		toolDef(
 			"describe_table",
 			"Describe table",
-			"Columns of a table or view (name, type, nullable, primary key; on Cassandra the key role: partition, clustering, static or regular; on MongoDB the fields of a sample of the collection's documents with the types seen) and its foreign keys, both outgoing and those referencing it. Read this before writing SQL against a table.",
+			"Columns of a table or view (name, type, nullable, primary key; on Cassandra the key role: partition, clustering, static or regular; on ClickHouse the primary key only orders the table, so rows may repeat it; on MongoDB the fields of a sample of the collection's documents with the types seen) and its foreign keys, both outgoing and those referencing it. Read this before writing SQL against a table.",
 			object(obj{
 				{"connection", connectionProp()},
 				{"table", obj{{"type", "string"}, {"description", "Table or view name; schema.table also works."}}},
@@ -221,7 +221,7 @@ func toolList(version string) obj {
 		toolDef(
 			"query",
 			"Run a query",
-			"Runs ONE read statement (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN without ANALYZE, VALUES, TABLE, reading PRAGMAs; on Cassandra SELECT and LIST; on MongoDB a read command such as find, aggregate without $out or $merge, countDocuments or distinct; on Redis one read command) in the connection's dialect (CQL on Cassandra) and returns the rows as a table. Rows are capped at max_rows; select only the columns you need and filter in SQL.",
+			"Runs ONE read statement (SELECT, WITH, SHOW, DESCRIBE, EXPLAIN without ANALYZE, VALUES, TABLE, reading PRAGMAs; on Cassandra SELECT and LIST; on ClickHouse also FROM and EXISTS; on MongoDB a read command such as find, aggregate without $out or $merge, countDocuments or distinct; on Redis one read command) in the connection's dialect (CQL on Cassandra) and returns the rows as a table. Rows are capped at max_rows; select only the columns you need and filter in SQL.",
 			object(obj{
 				{"connection", connectionProp()},
 				{"sql", obj{{"type", "string"}, {"description", "One read statement; a trailing ; is fine."}}},
@@ -352,6 +352,8 @@ func engineLabel(engine model.Engine) string {
 		return "Cassandra"
 	case model.MongoDB:
 		return "MongoDB"
+	case model.ClickHouse:
+		return "ClickHouse"
 	}
 	return string(engine)
 }
@@ -374,6 +376,8 @@ func dialectNotes(engine model.Engine) string {
 		return "Cassandra (CQL): no joins or subqueries; filter on the partition key (other columns need an index or ALLOW FILTERING); LIMIT n; keyspaces are the schemas (write keyspace.table); names are lowercase unless double-quoted; text literals use single quotes."
 	case model.MongoDB:
 		return `MongoDB: not SQL; pass one mongosh command, such as db.orders.find({status: "open"}, {name: 1}).sort({at: -1}).limit(20), db.orders.aggregate([...]), db.orders.countDocuments({...}) or show collections. Databases are the schemas; name another one with db.getSiblingDB("name").coll.find() (use is refused). Arguments are JavaScript literals with ObjectId("..."), ISODate("..."), NumberLong(...), NumberDecimal("..."); no variables, functions or loops. describe_table lists the fields of a sample of documents.`
+	case model.ClickHouse:
+		return "ClickHouse: columnar, for aggregating many rows; read only the columns you need and filter on the ORDER BY key; LIMIT n, or LIMIT n BY col for the first n of each group; names and functions are case-sensitive; backtick-quote names; databases are the schemas (write database.table). The primary key does not make rows unique. count(), uniq(x), quantile(0.95)(x), countIf(cond), toStartOfHour(ts), arrayJoin(arr) are native functions. There are no transactions or foreign keys: change rows with ALTER TABLE t UPDATE c = v WHERE ... or DELETE FROM t WHERE ..., and insert many rows per INSERT."
 	case model.Redis:
 		return "Redis: not SQL; pass one redis-cli command, such as GET key, HGETALL key or SCAN 0 MATCH user:* COUNT 100 (KEYS is refused)."
 	}
@@ -442,7 +446,7 @@ func location(p model.ConnectionProfile) string {
 			n = "0"
 		}
 		return at(withPort(p.Host, p.Port) + "/db" + n)
-	case model.Cassandra:
+	case model.Cassandra, model.ClickHouse:
 		if db == "" {
 			return at(withPort(p.Host, p.Port))
 		}

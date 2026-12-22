@@ -217,6 +217,23 @@ const dbeaverDataSources = `{
         "configurationType": "URL"
       }
     },
+    "com_clickhouse-6e7f": {
+      "provider": "clickhouse",
+      "driver": "com_clickhouse",
+      "name": "Analytics",
+      "configuration": {
+        "host": "ch", "port": "8443", "database": "web", "configurationType": "MANUAL",
+        "handlers": {
+          "clickhouse-ssl": { "type": "CONFIG", "enabled": true, "properties": { "ssl.mode": "NONE" } }
+        }
+      }
+    },
+    "yandex_clickhouse-7f80": {
+      "provider": "clickhouse",
+      "driver": "yandex_clickhouse",
+      "name": "Analytics by URL",
+      "configuration": { "url": "jdbc:clickhouse://ch2?ssl=true", "configurationType": "URL" }
+    },
     "db2_luw-5a6b": {
       "provider": "db2",
       "driver": "db2_luw",

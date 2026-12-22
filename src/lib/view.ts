@@ -1,4 +1,5 @@
 import type { ColumnInfo, ValueKind } from "./api";
+import { backtick } from "./sql/ident";
 import { firstKeywords, type Dialect } from "./sql/split";
 
 /**
@@ -118,24 +119,27 @@ export function viewRows(columns: ColumnInfo[], rows: (string | null)[][], view:
 /** A query the view can wrap: Redis and CQL (no subqueries), and non-SELECT statements cannot. */
 export function canViewOnServer(sql: string, dialect: Dialect): boolean {
 	if (dialect === "redis" || dialect === "cassandra" || dialect === "mongodb") return false;
+	// ClickHouse: FORMAT is not part of the query a derived table takes.
+	if (dialect === "clickhouse" && /\bFORMAT\s+\w+[\s;]*$/i.test(sql)) return false;
 	const kw = firstKeywords(sql, 1)[0];
 	return kw === "SELECT" || kw === "WITH";
 }
 
 // PostgreSQL, Oracle and SQLite sort NULLs first when descending unless told
 // otherwise; MySQL and SQL Server have no NULLS LAST and keep their default.
-const NULLS_LAST: Partial<Record<Dialect, boolean>> = { postgres: true, oracle: true, sqlite: true };
+const NULLS_LAST: Partial<Record<Dialect, boolean>> = { postgres: true, oracle: true, sqlite: true, clickhouse: true };
 
 export function quoteIdent(name: string, dialect: Dialect): string {
 	if (dialect === "mysql") return "`" + name.replaceAll("`", "``") + "`";
+	if (dialect === "clickhouse") return backtick(name);
 	if (dialect === "sqlserver") return "[" + name.replaceAll("]", "]]") + "]";
 	return '"' + name.replaceAll('"', '""') + '"';
 }
 
 export function quoteText(value: string, dialect: Dialect): string {
 	let v = value.replaceAll("'", "''");
-	// MySQL reads backslash escapes in strings unless NO_BACKSLASH_ESCAPES is set; doubled, they are literal either way.
-	if (dialect === "mysql") v = v.replaceAll("\\", "\\\\");
+	// ClickHouse reads backslash escapes in strings, and MySQL unless NO_BACKSLASH_ESCAPES is set; doubled, they are literal either way.
+	if (dialect === "mysql" || dialect === "clickhouse") v = v.replaceAll("\\", "\\\\");
 	return dialect === "sqlserver" ? `N'${v}'` : `'${v}'`;
 }
 
@@ -148,6 +152,9 @@ function textOf(ident: string, kind: ValueKind | undefined, dialect: Dialect): s
 			return kind === "temporal" ? `CONVERT(nvarchar(max), ${ident}, 121)` : `CAST(${ident} AS nvarchar(max))`;
 		case "mysql":
 			return `CAST(${ident} AS CHAR)`;
+		case "clickhouse":
+			// Keeps NULL as NULL; CAST to String refuses it.
+			return `toString(${ident})`;
 		default:
 			return `CAST(${ident} AS TEXT)`;
 	}
@@ -164,6 +171,8 @@ function containsSql(text: string, needle: string, dialect: Dialect): string {
 			return `LOCATE(LOWER(${needle}), LOWER(${text})) > 0`;
 		case "sqlserver":
 			return `CHARINDEX(LOWER(${needle}), LOWER(${text})) > 0`;
+		case "clickhouse":
+			return `positionCaseInsensitiveUTF8(${text}, ${needle}) > 0`;
 		default:
 			return `INSTR(LOWER(${text}), LOWER(${needle})) > 0`;
 	}

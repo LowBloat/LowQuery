@@ -9,7 +9,7 @@
 //     from its catalog (drop the object, run its DDL, compare the columns).
 //
 // Dialects are named as in the frontend: postgres, oracle, mysql, sqlserver,
-// sqlite.
+// sqlite, cassandra, clickhouse.
 package fixtures
 
 import (
