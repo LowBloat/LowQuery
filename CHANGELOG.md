@@ -4,6 +4,8 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-22
+
 ### Added
 - **ClickHouse.** Connect to self-hosted servers and ClickHouse Cloud over the HTTP interface (port 8123, or 8443 with TLS), with user, password in the system keychain, starting database and TLS.
   - **Exact values, written by the server:** integers up to 256 bits, decimals, `DateTime64` with its precision, and arrays, maps and tuples as literals that can be pasted back. The row limit is applied by the server, and cancel sends `KILL QUERY`.
@@ -259,7 +261,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/LowBloat/LowQuery/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/LowBloat/LowQuery/compare/v0.6.0...v0.6.1
