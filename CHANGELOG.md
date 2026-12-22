@@ -4,6 +4,8 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-12-22
+
 ### Fixed
 - **AI agents (MCP): a call cancelled before it starts no longer runs.** A cancel request that arrived before the query reached the database was lost: the query ran for up to 5 more seconds and the connection was reopened, and a quick statement of `execute` could still be applied.
 - The database picker names the drivers LowQuery uses today instead of the ones of the versions before 0.6.0.
@@ -265,7 +267,8 @@ First public release, with PostgreSQL and Oracle.
 - Schema browser for tables, views, sequences, routines, packages and columns.
 - Drafts restored on restart, light and dark themes, and a layout for narrow windows.
 
-[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/LowBloat/LowQuery/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/LowBloat/LowQuery/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/LowBloat/LowQuery/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/LowBloat/LowQuery/compare/v0.6.2...v0.7.0
 [0.6.2]: https://github.com/LowBloat/LowQuery/compare/v0.6.1...v0.6.2
