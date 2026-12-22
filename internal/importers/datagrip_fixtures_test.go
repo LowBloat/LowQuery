@@ -73,9 +73,9 @@ const datagripProject = `<?xml version="1.0" encoding="UTF-8"?>
       <jdbc-driver>jdbc.RedisDriver</jdbc-driver>
       <jdbc-url>jdbc:redis://cache.local:6380/2</jdbc-url>
     </data-source>
-    <data-source source="LOCAL" name="warehouse" uuid="ch-1">
-      <driver-ref>clickhouse</driver-ref>
-      <jdbc-url>jdbc:clickhouse://ch.local:8123/default</jdbc-url>
+    <data-source source="LOCAL" name="warehouse" uuid="snow-1">
+      <driver-ref>snowflake</driver-ref>
+      <jdbc-url>jdbc:snowflake://acme.snowflakecomputing.com/?db=dw</jdbc-url>
     </data-source>
     <data-source source="LOCAL" name="no-url" uuid="x-1">
       <driver-ref>postgresql</driver-ref>
@@ -131,8 +131,8 @@ const datagripLocal = `<?xml version="1.0" encoding="UTF-8"?>
       <user-name>default</user-name>
       <ssl-config><enabled>true</enabled></ssl-config>
     </data-source>
-    <data-source name="warehouse" uuid="ch-1">
-      <database-info product="ClickHouse" version="24.3" />
+    <data-source name="warehouse" uuid="snow-1">
+      <database-info product="Snowflake" version="8.40" />
     </data-source>
     <data-source name="aurora" uuid="my-2">
       <auth-provider>aws-iam</auth-provider>

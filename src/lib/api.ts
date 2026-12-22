@@ -315,6 +315,7 @@ const DEFAULTS: Partial<Record<Engine, { database: string; user: string }>> = {
 	redis: { database: "0", user: "" },
 	cassandra: { database: "", user: "" },
 	mongodb: { database: "", user: "" },
+	clickhouse: { database: "", user: "default" },
 };
 
 export function emptyProfile(engine: Engine = "postgres"): ConnectionProfile {

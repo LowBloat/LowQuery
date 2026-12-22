@@ -210,3 +210,18 @@ describe("describeView", () => {
 		expect(describeView(columns, view)).toBe('name contains "PIX"; name descending');
 	});
 });
+
+describe("ClickHouse", () => {
+	const column = { name: "a`b", typeName: "Nullable(String)", kind: "text" } as const;
+
+	it("filters with its own functions and escapes", () => {
+		expect(filterSql({ col: 0, op: "contains", value: "it's \\" }, column, "clickhouse")).toBe(
+			"positionCaseInsensitiveUTF8(toString(`a\\`b`), 'it''s \\\\') > 0",
+		);
+	});
+
+	it("cannot wrap a statement with a FORMAT clause", () => {
+		expect(canViewOnServer("SELECT 1 FORMAT JSON;", "clickhouse")).toBe(false);
+		expect(canViewOnServer("SELECT format FROM t", "clickhouse")).toBe(true);
+	});
+});

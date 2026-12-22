@@ -2,12 +2,13 @@
  * Splits a SQL script into statements following each database's lexical
  * rules: strings, quoted identifiers, comments, PostgreSQL dollar quoting,
  * Oracle q-quoting and PL/SQL blocks ended by `/`, MySQL `DELIMITER`,
- * SQL Server `GO` batches and BEGIN...END blocks, SQLite trigger bodies, and
- * Cassandra `BEGIN BATCH ... APPLY BATCH`, `$$` strings and `//` comments.
+ * SQL Server `GO` batches and BEGIN...END blocks, SQLite trigger bodies,
+ * Cassandra `BEGIN BATCH ... APPLY BATCH`, `$$` strings and `//` comments, and
+ * ClickHouse backslash escapes, `$tag$` strings and `//` and `#` comments.
  * MongoDB commands are mongosh lines (see splitMongo).
  */
 
-export type Dialect = "postgres" | "oracle" | "mysql" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb";
+export type Dialect = "postgres" | "oracle" | "mysql" | "sqlserver" | "sqlite" | "redis" | "cassandra" | "mongodb" | "clickhouse";
 
 export interface SqlStatement {
 	/** Statement text, without the terminator (`;`, `/`, `GO` or a custom delimiter). */
@@ -39,7 +40,7 @@ export function firstKeywords(sql: string, n: number): string[] {
 	while (i < sql.length && words.length < n) {
 		const c = sql[i];
 		if (/\s/.test(c)) i++;
-		else if ((c === "-" && sql[i + 1] === "-") || c === "#") {
+		else if ((c === "-" && sql[i + 1] === "-") || c === "#" || (c === "/" && sql[i + 1] === "/")) {
 			while (i < sql.length && sql[i] !== "\n") i++;
 		} else if (c === "/" && sql[i + 1] === "*") {
 			const close = sql.indexOf("*/", i + 2);
@@ -324,14 +325,15 @@ export function splitStatements(
 			continue;
 		}
 
-		// Line comments. MySQL needs whitespace after "--" and also accepts "#"; CQL accepts "//".
+		// Line comments. MySQL needs whitespace after "--" and also accepts "#"; CQL accepts "//";
+		// ClickHouse accepts "//", "# " and "#!".
 		const dashComment = c === "-" && next === "-" && (dialect !== "mysql" || next === undefined || /\s/.test(sql[i + 2] ?? " "));
-		if (dashComment || (dialect === "mysql" && c === "#") || (dialect === "cassandra" && c === "/" && next === "/")) {
+		if (dashComment || (dialect === "mysql" && c === "#") || ((dialect === "cassandra" || dialect === "clickhouse") && c === "/" && next === "/") || (dialect === "clickhouse" && c === "#" && (next === " " || next === "!"))) {
 			while (i < n && sql[i] !== "\n") i++;
 			continue;
 		}
 
-		// Block comment (nestable in PostgreSQL).
+		// Block comment (nestable in PostgreSQL and ClickHouse).
 		if (c === "/" && next === "*") {
 			let level = 1;
 			i += 2;
@@ -339,7 +341,7 @@ export function splitStatements(
 				if (sql[i] === "*" && sql[i + 1] === "/") {
 					level--;
 					i += 2;
-				} else if (dialect === "postgres" && sql[i] === "/" && sql[i + 1] === "*") {
+				} else if ((dialect === "postgres" || dialect === "clickhouse") && sql[i] === "/" && sql[i + 1] === "*") {
 					level++;
 					i += 2;
 				} else i++;
@@ -372,24 +374,25 @@ export function splitStatements(
 			}
 		}
 
-		// String literal. MySQL always accepts backslash escapes; PostgreSQL only in E'...'.
+		// String literal. MySQL and ClickHouse always accept backslash escapes; PostgreSQL only in E'...'.
 		if (c === "'") {
 			const backslash =
 				dialect === "mysql" ||
+				dialect === "clickhouse" ||
 				(dialect === "postgres" && (sql[i - 1] === "E" || sql[i - 1] === "e") && !isIdentChar(sql[i - 2]));
 			i = skipQuoted(sql, i, "'", backslash);
 			continue;
 		}
 
-		// Double quotes: identifier (string with escapes in MySQL).
+		// Double quotes: identifier (string with escapes in MySQL; ClickHouse escapes names too).
 		if (c === '"') {
-			i = skipQuoted(sql, i, '"', dialect === "mysql");
+			i = skipQuoted(sql, i, '"', dialect === "mysql" || dialect === "clickhouse");
 			continue;
 		}
 
-		// Backtick identifiers (MySQL, SQLite) and [bracket] identifiers (SQL Server, SQLite).
-		if (c === "`" && (dialect === "mysql" || dialect === "sqlite")) {
-			i = skipQuoted(sql, i, "`", false);
+		// Backtick identifiers (MySQL, SQLite, ClickHouse) and [bracket] identifiers (SQL Server, SQLite).
+		if (c === "`" && (dialect === "mysql" || dialect === "sqlite" || dialect === "clickhouse")) {
+			i = skipQuoted(sql, i, "`", dialect === "clickhouse");
 			continue;
 		}
 		if (c === "[" && (dialect === "sqlserver" || dialect === "sqlite")) {
@@ -398,7 +401,7 @@ export function splitStatements(
 		}
 
 		// Dollar quoting: $$ ... $$ or $tag$ ... $tag$ ($1 is a parameter).
-		if (dialect === "postgres" && c === "$" && !isIdentChar(sql[i - 1])) {
+		if ((dialect === "postgres" || dialect === "clickhouse") && c === "$" && !isIdentChar(sql[i - 1])) {
 			const m = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(sql.slice(i, i + 64));
 			if (m) {
 				const tag = m[0];

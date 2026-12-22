@@ -4,16 +4,21 @@ package transfer
 // statements in each database's syntax. Values arrive as the drivers format
 // them, and every literal reads back as the same value in the same database.
 //
-// CQL (Cassandra) literals depend on the column's type, not only its kind (a
-// uuid is bare, text is quoted, both are KindText), so they come from
-// literalTyped, which reads the type (see cassandra.CQLLiteral).
+// CQL (Cassandra) and ClickHouse literals depend on the column's type, not
+// only its kind (in CQL a uuid is bare and text is quoted, both KindText), so
+// they come from literalTyped, which reads the type (see cassandra.CQLLiteral
+// and clickhouse.Literal).
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
 	"io"
 	"strings"
 	"unicode/utf8"
 
 	"github.com/LowBloat/LowQuery/internal/drivers/cassandra"
+	"github.com/LowBloat/LowQuery/internal/drivers/clickhouse"
 	"github.com/LowBloat/LowQuery/internal/model"
 )
 
@@ -27,6 +32,8 @@ func ident(e model.Engine, name string) string {
 		return "`" + strings.ReplaceAll(name, "`", "``") + "`"
 	case e == model.SQLServer:
 		return "[" + strings.ReplaceAll(name, "]", "]]") + "]"
+	case e == model.ClickHouse:
+		return clickhouse.QuoteName(name)
 	}
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
@@ -38,6 +45,9 @@ func qualified(e model.Engine, schema, name string) string {
 // text is a plain string literal for catalog queries (names, never user
 // data).
 func text(e model.Engine, s string) string {
+	if e == model.ClickHouse {
+		return clickhouse.QuoteText(s)
+	}
 	body := strings.ReplaceAll(s, "'", "''")
 	if e == model.SQLServer {
 		return "N'" + body + "'"
@@ -95,8 +105,11 @@ func kindOfCQLType(typeName string) model.ValueKind {
 
 // columnKind is the kind of a column of engine e from its declared type.
 func columnKind(e model.Engine, typeName string) model.ValueKind {
-	if e == model.Cassandra {
+	switch e {
+	case model.Cassandra:
 		return kindOfCQLType(typeName)
+	case model.ClickHouse:
+		return clickhouse.ColumnKind(typeName)
 	}
 	return kindOfType(typeName)
 }
@@ -206,6 +219,8 @@ func stringLiteral(e model.Engine, v string) string {
 		return "'" + strings.ReplaceAll(strings.ReplaceAll(v, `\`, `\\`), "'", "''") + "'"
 	case e == model.SQLServer:
 		return "N'" + strings.ReplaceAll(v, "'", "''") + "'"
+	case e == model.ClickHouse:
+		return clickhouse.QuoteText(v)
 	case e == model.Oracle && utf8.RuneCountInString(v) > 1000:
 		// A literal holds at most 4000 bytes: longer text is built from CLOB
 		// pieces.
@@ -249,7 +264,7 @@ func literal(e model.Engine, kind model.ValueKind, value *string) string {
 		}
 	case model.KindBool:
 		if b, ok := truth(v); ok {
-			if e == model.Postgres || e == model.Oracle {
+			if e == model.Postgres || e == model.Oracle || e == model.ClickHouse {
 				if b {
 					return "TRUE"
 				}
@@ -269,6 +284,8 @@ func literal(e model.Engine, kind model.ValueKind, value *string) string {
 				return "0x" + h
 			case model.Oracle:
 				return "HEXTORAW('" + h + "')"
+			case model.ClickHouse:
+				return "unhex('" + h + "')"
 			}
 			return "X'" + h + "'"
 		}
@@ -290,13 +307,16 @@ func literal(e model.Engine, kind model.ValueKind, value *string) string {
 
 // literalTyped writes a value as a literal of engine e, for a column of kind
 // and declared type typeName (DbColumn.TypeName, the same text as
-// ColumnInfo.TypeName). Only CQL reads the type: numbers, booleans, uuids,
-// blobs and durations are bare, text and temporal values quoted, and
-// collections, tuples, UDTs and vectors (whose cell text is already a CQL
-// literal) are kept as they are.
+// ColumnInfo.TypeName). Only CQL and ClickHouse read the type: numbers and
+// booleans are bare (in CQL uuids, blobs and durations too), text and
+// temporal values quoted, and compound values (collections, tuples, UDTs,
+// arrays, maps), whose cell text is already a literal, are kept as they are.
 func literalTyped(e model.Engine, kind model.ValueKind, typeName string, value *string) string {
-	if e == model.Cassandra {
+	switch e {
+	case model.Cassandra:
 		return cassandra.CQLLiteral(typeName, value)
+	case model.ClickHouse:
+		return clickhouse.Literal(typeName, value)
 	}
 	return literal(e, kind, value)
 }
@@ -310,12 +330,50 @@ type insertTarget struct {
 	// Quoted column names.
 	columns []string
 	kinds   []model.ValueKind
-	// Declared types of the columns, as DbColumn.TypeName. Only CQL reads
-	// them; other engines may pass nil.
+	// Declared types of the columns, as DbColumn.TypeName. Only CQL and
+	// ClickHouse read them; other engines may pass nil.
 	types []string
 	// Whether each column is part of the primary key. Only CQL reads it (to
 	// address counter updates); may be nil.
 	keys []bool
+	// ClickHouse settings of every INSERT; may be empty.
+	settings string
+	// Names the job in ClickHouse, for rows that must go in even when they
+	// equal the ones of an earlier job; empty in scripts. See settingsFor.
+	token string
+	// INSERTs built so far.
+	inserts int
+}
+
+// settingsFor returns the SETTINGS clause of the next INSERT, which holds
+// values, with a space before it, or nothing. A replicated ClickHouse table
+// takes a block of rows equal to a recent one for a retry and drops it
+// without a word, so a block that may repeat carries a token of its own: in
+// a job with a token every one does, and in a script the ones after the
+// first, with a token made of the values, so a script run again still counts
+// as a retry. (The setting that turns this off is not the same in every
+// version: insert_deduplicate, then deduplicate_insert.)
+func (t *insertTarget) settingsFor(values string) string {
+	if t.engine != model.ClickHouse {
+		return ""
+	}
+	t.inserts++
+	token := t.token
+	if token == "" && t.inserts > 1 {
+		sum := sha256.Sum256([]byte(values))
+		token = hex.EncodeToString(sum[:8])
+	}
+	var settings []string
+	if t.settings != "" {
+		settings = append(settings, t.settings)
+	}
+	if token != "" {
+		settings = append(settings, fmt.Sprintf("insert_deduplication_token = '%s-%d'", token, t.inserts))
+	}
+	if len(settings) == 0 {
+		return ""
+	}
+	return " SETTINGS " + strings.Join(settings, ", ")
 }
 
 func (t *insertTarget) typeAt(i int) string {
@@ -330,6 +388,24 @@ func (t *insertTarget) keyAt(i int) bool { return i < len(t.keys) && t.keys[i] }
 // rowsPerInsert is the number of rows per INSERT where the engine takes
 // several (SQL Server allows 1000).
 const rowsPerInsert = 100
+
+// maxInsertBytes: an export writes the rows it holds once their values take
+// this much, however few they are.
+const maxInsertBytes = 8 << 20
+
+// rowsPerStatement is the number of rows one INSERT of engine e holds. CQL
+// and Oracle have no multi-row INSERT. ClickHouse writes each INSERT as a new
+// part of the table and refuses more when small ones pile up faster than it
+// merges them, so its statements are large.
+func rowsPerStatement(e model.Engine) int {
+	switch e {
+	case model.Oracle, model.Cassandra:
+		return 1
+	case model.ClickHouse:
+		return 10_000
+	}
+	return rowsPerInsert
+}
 
 // writeInserts writes the INSERT statements for rows, each ending in `;` and
 // a new line.
@@ -366,11 +442,7 @@ func insertStatements(t *insertTarget, rows []model.Row) []string {
 		}
 		return "(" + strings.Join(values, ", ") + ")"
 	}
-	// CQL has no multi-row INSERT.
-	per := rowsPerInsert
-	if t.engine == model.Oracle || t.engine == model.Cassandra {
-		per = 1
-	}
+	per := rowsPerStatement(t.engine)
 	var out []string
 	for start := 0; start < len(rows); start += per {
 		chunk := rows[start:min(start+per, len(rows))]
@@ -378,11 +450,11 @@ func insertStatements(t *insertTarget, rows []model.Row) []string {
 		for i, row := range chunk {
 			values[i] = tuple(row)
 		}
-		if len(values) == 1 {
-			out = append(out, head+" VALUES "+values[0])
-		} else {
-			out = append(out, head+" VALUES\n"+strings.Join(values, ",\n"))
+		list := " VALUES " + values[0]
+		if len(values) > 1 {
+			list = " VALUES\n" + strings.Join(values, ",\n")
 		}
+		out = append(out, head+t.settingsFor(list)+list)
 	}
 	return out
 }

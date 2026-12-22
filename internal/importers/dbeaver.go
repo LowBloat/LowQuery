@@ -378,6 +378,8 @@ func dbeaverConnection(id string, conn, secret, types *ojson.Object, out *parsed
 		postgresSsl(&p, sslHandler, driverProps, urlMode)
 	case model.MySQL, model.MariaDB:
 		mysqlSsl(&p, sslHandler, driverProps, urlMode)
+	case model.ClickHouse:
+		clickhouseSsl(&p, sslHandler, driverProps, urlMode)
 	case model.SQLServer:
 		sqlserverOptions(&p, driver, sslHandler, driverProps, providerProps, urlMode)
 	case model.Oracle:
@@ -436,6 +438,9 @@ func dbeaverEngine(provider, driver string) (model.Engine, string) {
 	// what they have in common is the id and the jdbc:cassandra: URL.
 	if strings.Contains(provider, "cassandra") || strings.Contains(d, "cassandra") {
 		return model.Cassandra, ""
+	}
+	if strings.Contains(provider, "clickhouse") || strings.Contains(d, "clickhouse") {
+		return model.ClickHouse, ""
 	}
 	switch provider {
 	case "postgresql", "greenplum":
@@ -497,7 +502,6 @@ func dbeaverEngine(provider, driver string) (model.Engine, string) {
 
 var productNames = [][2]string{
 	{"db2", "DB2"},
-	{"clickhouse", "ClickHouse"},
 	{"snowflake", "Snowflake"},
 	{"mongo", "MongoDB"},
 	{"hana", "SAP HANA"},
@@ -665,7 +669,7 @@ func manualTarget(engine model.Engine, cfg, providerProps *ojson.Object, p *mode
 		if parseU32(database) {
 			p.Database = database
 		}
-	case model.Postgres, model.MySQL, model.MariaDB:
+	case model.Postgres, model.MySQL, model.MariaDB, model.ClickHouse:
 		p.Host = host
 		p.Port = portOr(port, p.Port)
 		p.Database = database
@@ -701,6 +705,8 @@ func sslHandlerID(engine model.Engine) string {
 		return "mysql_ssl"
 	case model.SQLServer:
 		return "mssql_ssl"
+	case model.ClickHouse:
+		return "clickhouse-ssl"
 	}
 	return ""
 }
@@ -773,6 +779,21 @@ func mysqlSsl(p *model.ConnectionProfile, handler, props *ojson.Object, urlMode 
 	} else if v, ok := prop(props, "useSSL"); ok && truthy(v) {
 		p.SslMode = model.SslRequire
 	}
+}
+
+// clickhouseSsl: the SSL handler verifies the certificate unless its mode is
+// NONE, as does the driver's own ssl property.
+func clickhouseSsl(p *model.ConnectionProfile, handler, props *ojson.Object, urlMode bool) {
+	if handler != nil {
+		clickhouseTLS(p, true, !eqFold(handlerProp(handler, "ssl.mode"), "NONE"))
+		return
+	}
+	if urlMode {
+		return
+	}
+	ssl, _ := prop(props, "ssl")
+	mode, _ := prop(props, "sslmode")
+	clickhouseTLS(p, truthy(ssl), !eqFold(text(mode), "none"))
 }
 
 func sqlserverOptions(p *model.ConnectionProfile, driver string, handler, props, providerProps *ojson.Object, urlMode bool) {
@@ -910,6 +931,8 @@ func propertyWarnings(engine model.Engine, props *ojson.Object, warnings []strin
 		used = []string{"sslMode", "useSSL", "user"}
 	case model.SQLServer:
 		used = []string{"encrypt", "trustServerCertificate", "integratedSecurity", "user"}
+	case model.ClickHouse:
+		used = []string{"ssl", "sslmode", "user"}
 	}
 	kerberos, entra := false, false
 	var others []string

@@ -10,6 +10,7 @@
 import type { Engine, InferredType } from "../api";
 import { qualified, quoteIdent, redisArg } from "./ident";
 import { viewTemplate } from "./mongo";
+import { quoteText } from "../view";
 
 /** A column in the table designer. */
 export interface ColumnSpec {
@@ -69,6 +70,35 @@ export const literal = (s: string) => `'${s.replace(/'/g, "''")}'`;
 
 // ---- columns -------------------------------------------------------------
 
+/** ClickHouse types that do not go inside Nullable(...). */
+const NOT_NULLABLE = /^(Array|Tuple|Map|Nested|JSON|Object|Variant|Dynamic|AggregateFunction|SimpleAggregateFunction|Point|Ring|LineString|MultiLineString|Polygon|MultiPolygon|Geometry)\b/;
+
+/**
+ * NULL is part of a ClickHouse type: the designer shows `String` and a "Not
+ * null" box, the table has `Nullable(String)`. These two convert between them.
+ */
+export function withoutNullable(type: string): string {
+	const t = type.trim();
+	const low = /^LowCardinality\(Nullable\((.*)\)\)$/s.exec(t);
+	if (low) return `LowCardinality(${low[1]})`;
+	return /^Nullable\((.*)\)$/s.exec(t)?.[1] ?? t;
+}
+
+function clickhouseType(c: ColumnSpec): string {
+	const t = c.type.trim();
+	if (!c.nullable || c.primaryKey || NOT_NULLABLE.test(t) || /\bNullable\(/.test(t)) return t;
+	const low = /^LowCardinality\((.*)\)$/s.exec(t);
+	return low ? `LowCardinality(Nullable(${low[1]}))` : `Nullable(${t})`;
+}
+
+const DEFAULT_KIND = /^(DEFAULT|MATERIALIZED|ALIAS|EPHEMERAL)\b/i;
+
+/** The default as ClickHouse writes it; MATERIALIZED, ALIAS and EPHEMERAL expressions carry their word. */
+function clickhouseDefault(expression: string): string {
+	const e = expression.trim();
+	return !e || DEFAULT_KIND.test(e) ? e : `DEFAULT ${e}`;
+}
+
 function identityClause(engine: Engine): string {
 	switch (engine) {
 		case "postgres":
@@ -119,6 +149,10 @@ export function columnDef(c: ColumnSpec, engine: Engine, inlinePk = false): stri
 		case "mongodb":
 		case "cassandra":
 			// CQL columns carry no NOT NULL, DEFAULT or identity clause.
+			break;
+		case "clickhouse":
+			parts[1] = clickhouseType(c);
+			if (def) parts.push(clickhouseDefault(def));
 			break;
 	}
 	return parts.join(" ");
@@ -179,6 +213,15 @@ export function createTableSql(schema: string, name: string, columns: ColumnSpec
 		}
 		if (identities.length > 0) warnings.push("Cassandra cannot generate values: the Auto setting is ignored.");
 	}
+	if (engine === "clickhouse") {
+		const key = pk.map((c) => quoteIdent(c.name, engine)).join(", ");
+		return {
+			statements: [
+				`CREATE TABLE ${target(schema, name, engine)} (\n${columns.map((c) => `    ${columnDef(c, engine)}`).join(",\n")}\n)\nENGINE = MergeTree\nORDER BY ${key ? `(${key})` : "tuple()"}`,
+			],
+			warnings,
+		};
+	}
 	const lines = columns.map((c) => `    ${columnDef(c, engine, c === sqliteRowid)}`);
 	if (pk.length > 0 && !sqliteRowid) {
 		lines.push(`    PRIMARY KEY (${pk.map((c) => quoteIdent(c.name, engine)).join(", ")})`);
@@ -228,6 +271,10 @@ export function alterTableSql(
 			warnings.push(`Cassandra cannot drop ${old.name}: it is part of the primary key.`);
 			continue;
 		}
+		if (engine === "clickhouse" && old.primaryKey) {
+			warnings.push(`ClickHouse cannot drop ${old.name}: it is part of the key that orders the table.`);
+			continue;
+		}
 		if (engine === "sqlserver" && old.defaultValue) out.push(mssqlDropDefault(t, old.name));
 		// CQL has no COLUMN keyword in ADD and DROP.
 		out.push(`ALTER TABLE ${t} DROP ${engine === "cassandra" ? "" : "COLUMN "}${q(old.name)}`);
@@ -246,6 +293,8 @@ export function alterTableSql(
 				if (renamable) out.push(`ALTER TABLE ${t} RENAME ${q(old.name)} TO ${q(renamed)}`);
 				else warnings.push(`Cassandra renames only clustering columns; ${old.name} keeps its name.`);
 				name = renamable ? renamed : old.name;
+			} else if (engine === "clickhouse" && old.primaryKey) {
+				warnings.push(`ClickHouse cannot rename ${old.name}: it is part of the key that orders the table.`);
 			} else {
 				out.push(
 					engine === "sqlserver"
@@ -306,6 +355,18 @@ export function alterTableSql(
 				if (typeChanged) warnings.push(`Cassandra cannot change the type of ${name}; add a column and copy the data.`);
 				if (nullChanged || defaultChanged) warnings.push(`Cassandra has no NOT NULL or DEFAULT for ${name}.`);
 				break;
+			case "clickhouse": {
+				const oldKind = DEFAULT_KIND.exec(old.defaultValue.trim())?.[1].toUpperCase() ?? "DEFAULT";
+				if (typeChanged || nullChanged) {
+					// A type without its default would drop the default.
+					out.push(`ALTER TABLE ${t} MODIFY COLUMN ${columnDef({ ...c, name }, engine)}`);
+					if (nullChanged && !c.nullable) {
+						warnings.push(`Rows where ${name} is NULL make the change fail: fill them first.`);
+					}
+				} else if (def) out.push(`ALTER TABLE ${t} MODIFY COLUMN ${col} ${clickhouseDefault(def)}`);
+				if (!def && defaultChanged && !typeChanged && !nullChanged) out.push(`ALTER TABLE ${t} MODIFY COLUMN ${col} REMOVE ${oldKind}`);
+				break;
+			}
 			case "redis":
 			case "mongodb":
 				break;
@@ -345,6 +406,8 @@ export function alterTableSql(
 		} else if (engine === "cassandra") {
 			// Added key columns were already reported above.
 			if (pkBefore.length > 0) warnings.push("Cassandra cannot change the primary key; recreate the table.");
+		} else if (engine === "clickhouse") {
+			warnings.push("ClickHouse cannot change the key that orders a table; recreate the table to do it.");
 		} else if (pkBefore.length === 0) {
 			out.push(`ALTER TABLE ${t} ADD PRIMARY KEY (${cols})`);
 		} else if (isMysql(engine) || engine === "oracle") {
@@ -375,6 +438,7 @@ export function renameTableSql(schema: string, table: string, newName: string, e
 	switch (engine) {
 		case "mysql":
 		case "mariadb":
+		case "clickhouse":
 			return [`RENAME TABLE ${t} TO ${target(schema, newName, engine)}`];
 		case "sqlserver":
 			return [`EXEC sp_rename ${nstr(t)}, ${nstr(newName)}`];
@@ -417,6 +481,11 @@ export function duplicateTableSql(schema: string, table: string, newName: string
 				statements: [`CREATE TABLE ${to} AS SELECT * FROM ${from}${withData ? "" : " WHERE 0"}`],
 				warnings: ["Only columns are copied: keys, constraints and defaults are not."],
 			};
+		case "clickhouse":
+			return {
+				statements: [`CREATE TABLE ${to} AS ${from}`, ...(withData ? [`INSERT INTO ${to} SELECT * FROM ${from}`] : [])],
+				warnings: ["Materialized views that read the table keep reading only the original."],
+			};
 		case "redis":
 		case "mongodb":
 		case "cassandra":
@@ -435,6 +504,7 @@ export function canDrop(kind: string, engine: Engine): boolean {
 	if (engine === "mongodb") return kind === "collection" || kind === "view";
 	if (engine === "sqlite") return kind === "table" || kind === "view";
 	if (engine === "cassandra") return ["table", "matview", "type", "function", "aggregate", "index"].includes(kind);
+	if (engine === "clickhouse") return ["table", "view", "matview", "dictionary"].includes(kind);
 	return ["table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym"].includes(kind);
 }
 
@@ -452,7 +522,7 @@ export function dropObjectSql(schema: string, name: string, kind: string, engine
 	const word: Record<string, string> = {
 		table: "TABLE",
 		view: "VIEW",
-		matview: "MATERIALIZED VIEW",
+		matview: engine === "clickhouse" ? "VIEW" : "MATERIALIZED VIEW",
 		foreign: "FOREIGN TABLE",
 		sequence: "SEQUENCE",
 		function: "FUNCTION",
@@ -485,7 +555,7 @@ export function refreshMatviewSql(schema: string, name: string, engine: Engine):
 /** What the second level of the tree is called for this engine. */
 export function schemaWord(engine: Engine): string {
 	if (engine === "cassandra") return "keyspace";
-	if (engine === "mongodb") return "database";
+	if (engine === "mongodb" || engine === "clickhouse") return "database";
 	return isMysql(engine) || engine === "redis" || engine === "sqlite" ? "database" : "schema";
 }
 
@@ -510,7 +580,7 @@ export function createKeyspaceSql(
 export function createSchemaSql(name: string, engine: Engine): string[] {
 	if (engine === "cassandra") return createKeyspaceSql(name);
 	const n = quoteIdent(name, engine);
-	return [isMysql(engine) ? `CREATE DATABASE ${n}` : `CREATE SCHEMA ${n}`];
+	return [isMysql(engine) || engine === "clickhouse" ? `CREATE DATABASE ${n}` : `CREATE SCHEMA ${n}`];
 }
 
 export function createDatabaseSql(name: string, engine: Engine): string[] {
@@ -528,6 +598,7 @@ export function dropSchemaSql(name: string, engine: Engine, cascade = false): st
 			return [`DROP SCHEMA ${n}${cascade ? " CASCADE" : ""}`];
 		case "mysql":
 		case "mariadb":
+		case "clickhouse":
 			return [`DROP DATABASE ${n}`];
 		case "oracle":
 			return [`DROP USER ${n}${cascade ? " CASCADE" : ""}`];
@@ -552,6 +623,7 @@ export function useSchemaSql(name: string, engine: Engine): string | null {
 			return `SET search_path TO ${n}`;
 		case "mysql":
 		case "mariadb":
+		case "clickhouse":
 			return `USE ${n}`;
 		case "oracle":
 			return `ALTER SESSION SET CURRENT_SCHEMA = ${n}`;
@@ -583,6 +655,8 @@ export function sessionsSql(engine: Engine): string | null {
 		case "cassandra":
 			// Cassandra 4.0 and later.
 			return "SELECT * FROM system_views.clients";
+		case "clickhouse":
+			return "SELECT query_id, user, address, elapsed, read_rows, total_rows_approx, memory_usage, query\nFROM system.processes\nORDER BY elapsed DESC";
 		case "mongodb":
 			return "db.currentOp()";
 		default:
@@ -611,6 +685,7 @@ export function updateSql(schema: string, table: string, columns: string[], key:
 	const set = columns.filter((c) => !keys.includes(c));
 	const assign = (set.length ? set : columns).map((c) => `${quoteIdent(c, engine)} = ?`).join(",\n    ");
 	const where = keys.map((c) => `${quoteIdent(c, engine)} = ?`).join("\n  AND ");
+	if (engine === "clickhouse") return `ALTER TABLE ${target(schema, table, engine)}\nUPDATE ${assign}\nWHERE ${where}`;
 	return `UPDATE ${target(schema, table, engine)}\nSET ${assign}\nWHERE ${where}`;
 }
 
@@ -626,11 +701,19 @@ export function createIndexSql(schema: string, table: string, column: string, en
 	// the others keep the index in the table's schema.
 	const on = engine === "sqlite" ? quoteIdent(table, engine) : target(schema, table, engine);
 	const ix = engine === "sqlite" || engine === "oracle" ? target(schema, name, engine) : quoteIdent(name, engine);
+	// A data skipping index: ClickHouse has no other kind for plain columns.
+	if (engine === "clickhouse") return `ALTER TABLE ${on} ADD INDEX ${ix} ${quoteIdent(column, engine)} TYPE minmax`;
 	return `CREATE INDEX ${ix} ON ${on} (${quoteIdent(column, engine)})`;
 }
 
+/** ClickHouse builds a new index only for new rows; this builds it for the rows already there. */
+export function materializeIndexSql(schema: string, table: string, column: string): string {
+	const index = createIndexSql(schema, table, column, "clickhouse").split(" ADD INDEX ")[1].split(" ")[0];
+	return `ALTER TABLE ${target(schema, table, "clickhouse")} MATERIALIZE INDEX ${index}`;
+}
+
 /** What the schema menu can open as a skeleton: "view" is a materialized view in Cassandra. */
-export type TemplateKind = "view" | "function" | "procedure" | "sequence" | "type" | "aggregate";
+export type TemplateKind = "view" | "function" | "procedure" | "sequence" | "type" | "aggregate" | "matview" | "dictionary";
 
 /** CQL skeletons; UDFs and UDAs need `user_defined_functions_enabled` on the server. */
 function cqlTemplate(kind: TemplateKind, name: (n: string) => string): string {
@@ -657,6 +740,10 @@ export function objectTemplate(kind: TemplateKind, schema: string, engine: Engin
 		case "type":
 		case "aggregate":
 			return "";
+		case "matview":
+			return `CREATE MATERIALIZED VIEW ${name("new_view")}\nENGINE = SummingMergeTree\nORDER BY key_column\nAS SELECT key_column, count() AS total\nFROM ${name("table_name")}\nGROUP BY key_column`;
+		case "dictionary":
+			return `CREATE DICTIONARY ${name("new_dictionary")} (\n    id UInt64,\n    name String DEFAULT ''\n)\nPRIMARY KEY id\nSOURCE(CLICKHOUSE(DB ${quoteText(schema, "clickhouse")} TABLE 'table_name'))\nLIFETIME(MIN 300 MAX 600)\nLAYOUT(HASHED())`;
 		case "view":
 			return `CREATE VIEW ${name("new_view")} AS\nSELECT *\nFROM ${name("table_name")}`;
 		case "sequence":
@@ -711,6 +798,8 @@ export function hasDdl(kind: string, engine: Engine): boolean {
 			return ["table", "matview", "type", "function", "aggregate", "index"].includes(kind);
 		case "mongodb":
 			return kind === "collection" || kind === "view";
+		case "clickhouse":
+			return ["table", "view", "matview", "dictionary"].includes(kind);
 	}
 }
 
@@ -730,6 +819,8 @@ export function templateKinds(engine: Engine): TemplateKind[] {
 			return ["type", "function", "aggregate", "view"];
 		case "mongodb":
 			return ["view"];
+		case "clickhouse":
+			return ["view", "matview", "dictionary"];
 		case "redis":
 			return [];
 	}
@@ -739,11 +830,11 @@ type FixedKind = Exclude<InferredType, "text">;
 
 /** Column types for values found in an imported file, per engine. */
 const IMPORT_TYPES: Record<FixedKind, Record<Engine, string>> = {
-	integer: { postgres: "bigint", oracle: "NUMBER(19)", mysql: "BIGINT", mariadb: "BIGINT", sqlserver: "bigint", sqlite: "INTEGER", redis: "", cassandra: "bigint", mongodb: "" },
-	decimal: { postgres: "numeric", oracle: "NUMBER", mysql: "DECIMAL(28,8)", mariadb: "DECIMAL(28,8)", sqlserver: "decimal(28,8)", sqlite: "NUMERIC", redis: "", cassandra: "decimal", mongodb: "" },
-	boolean: { postgres: "boolean", oracle: "NUMBER(1)", mysql: "TINYINT(1)", mariadb: "TINYINT(1)", sqlserver: "bit", sqlite: "INTEGER", redis: "", cassandra: "boolean", mongodb: "" },
-	date: { postgres: "date", oracle: "DATE", mysql: "DATE", mariadb: "DATE", sqlserver: "date", sqlite: "TEXT", redis: "", cassandra: "date", mongodb: "" },
-	timestamp: { postgres: "timestamp", oracle: "TIMESTAMP", mysql: "DATETIME(6)", mariadb: "DATETIME(6)", sqlserver: "datetime2", sqlite: "TEXT", redis: "", cassandra: "timestamp", mongodb: "" },
+	integer: { postgres: "bigint", oracle: "NUMBER(19)", mysql: "BIGINT", mariadb: "BIGINT", sqlserver: "bigint", sqlite: "INTEGER", redis: "", cassandra: "bigint", mongodb: "", clickhouse: "Int64" },
+	decimal: { postgres: "numeric", oracle: "NUMBER", mysql: "DECIMAL(28,8)", mariadb: "DECIMAL(28,8)", sqlserver: "decimal(28,8)", sqlite: "NUMERIC", redis: "", cassandra: "decimal", mongodb: "", clickhouse: "Decimal(28, 8)" },
+	boolean: { postgres: "boolean", oracle: "NUMBER(1)", mysql: "TINYINT(1)", mariadb: "TINYINT(1)", sqlserver: "bit", sqlite: "INTEGER", redis: "", cassandra: "boolean", mongodb: "", clickhouse: "Bool" },
+	date: { postgres: "date", oracle: "DATE", mysql: "DATE", mariadb: "DATE", sqlserver: "date", sqlite: "TEXT", redis: "", cassandra: "date", mongodb: "", clickhouse: "Date32" },
+	timestamp: { postgres: "timestamp", oracle: "TIMESTAMP", mysql: "DATETIME(6)", mariadb: "DATETIME(6)", sqlserver: "datetime2", sqlite: "TEXT", redis: "", cassandra: "timestamp", mongodb: "", clickhouse: "DateTime64(6)" },
 };
 
 /** Column type for a kind of value found in an imported file; text gets room to grow. */
@@ -756,6 +847,8 @@ export function typeFor(kind: InferredType, maxLength: number, engine: Engine): 
 			return "text";
 		case "mongodb":
 			return "";
+		case "clickhouse":
+			return "String";
 		case "sqlite":
 			return "TEXT";
 		case "oracle":

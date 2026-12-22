@@ -41,6 +41,7 @@
 		FileInput,
 		ArrowUpCircle,
 		FileJson,
+		BookOpen,
 	} from "@lucide/svelte";
 	import { updates } from "../state/updates.svelte";
 	import { importer } from "../state/importer.svelte";
@@ -63,7 +64,7 @@
 	let { oninsert, onnavigate }: Props = $props();
 
 	const KIND_ORDER = [
-		"collection", "table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym", "aggregate", "index",
+		"collection", "table", "view", "matview", "foreign", "sequence", "function", "procedure", "package", "type", "synonym", "aggregate", "index", "dictionary",
 		"string", "hash", "list", "set", "zset", "stream", "json",
 	];
 	const KIND_LABEL: Record<string, string> = {
@@ -80,6 +81,7 @@
 		synonym: "Synonyms",
 		aggregate: "Aggregates",
 		index: "Indexes",
+		dictionary: "Dictionaries",
 		string: "Strings",
 		hash: "Hashes",
 		list: "Lists",
@@ -102,6 +104,7 @@
 		synonym: Link2,
 		aggregate: Sigma,
 		index: ScanSearch,
+		dictionary: BookOpen,
 		string: KeyRound,
 		hash: Braces,
 		list: List,
@@ -315,7 +318,7 @@
 																			<button type="button" class="lq-tree__col-name" ondblclick={() => oninsert?.(quoteIdent(c.name, p.engine))} title="Double-click to insert into the editor">
 																				{c.name}
 																			</button>
-																			<span class="lq-tree__type">{c.typeName}{c.nullable || c.keyRole || p.engine === "mongodb" ? "" : " not null"}</span>
+																			<span class="lq-tree__type">{c.typeName}{c.nullable || c.keyRole || p.engine === "mongodb" || p.engine === "clickhouse" ? "" : " not null"}</span>
 																			{#if c.keyRole && c.keyRole in KEY_ROLE}
 																				{@const role = KEY_ROLE[c.keyRole as keyof typeof KEY_ROLE]}
 																				<span class="lq-tree__role" title={role.label}>{role.short}</span>

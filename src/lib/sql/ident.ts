@@ -18,10 +18,20 @@ const CQL_RESERVED = new Set([
 	"UNLOGGED", "UPDATE", "USE", "USING", "VIEW", "WHERE", "WITH",
 ]);
 
+/** Words ClickHouse reads as syntax where a bare name could stand. */
+const CLICKHOUSE_RESERVED = new Set([
+	"ANTI", "ANY", "ARRAY", "ASOF", "BETWEEN", "CAST", "CROSS", "DIV", "EXCEPT", "EXISTS", "FALSE", "FINAL",
+	"FORMAT", "FULL", "GLOBAL", "ILIKE", "INF", "INNER", "INTERSECT", "INTERVAL", "LEFT", "MOD", "NAN", "OFFSET",
+	"ONLY", "PREWHERE", "QUALIFY", "RIGHT", "SAMPLE", "SEMI", "SETTINGS", "TRUE", "USING", "WINDOW",
+]);
+
+/** Backtick name with ClickHouse's backslash escapes, as SHOW CREATE writes it. */
+export const backtick = (name: string): string => `\`${name.replace(/[\\`]/g, "\\$&")}\``;
+
 /**
  * Quotes the identifier only when needed, in each engine's style.
  * PostgreSQL folds unquoted names to lowercase and Oracle to uppercase;
- * MySQL, SQL Server and SQLite keep the case and only need quotes for
+ * MySQL, SQL Server, SQLite and ClickHouse keep the case and only need quotes for
  * special characters or reserved words.
  */
 export function quoteIdent(name: string, engine: Engine): string {
@@ -41,6 +51,8 @@ export function quoteIdent(name: string, engine: Engine): string {
 		case "cassandra":
 			// CQL folds unquoted names to lowercase.
 			return /^[a-z][a-z0-9_]*$/.test(name) && !CQL_RESERVED.has(name.toUpperCase()) ? name : `"${name.replace(/"/g, '""')}"`;
+		case "clickhouse":
+			return /^[A-Za-z_][A-Za-z0-9_]*$/.test(name) && !reserved && !CLICKHOUSE_RESERVED.has(name.toUpperCase()) ? name : backtick(name);
 		case "redis":
 			return redisArg(name);
 		case "mongodb":

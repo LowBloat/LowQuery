@@ -489,6 +489,104 @@
 					]
 				}
 			]
+		},
+		"clickhouse": {
+			"cases": [
+				{
+					"label": "sort text descending",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nORDER BY 2 DESC NULLS LAST",
+					"ids": [
+						"4",
+						"2",
+						"1",
+						"3"
+					]
+				},
+				{
+					"label": "sort text ascending",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nORDER BY 2 ASC NULLS LAST",
+					"ids": [
+						"1",
+						"2",
+						"4",
+						"3"
+					]
+				},
+				{
+					"label": "contains, any case",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE positionCaseInsensitiveUTF8(toString(`name`), 'ALP') > 0\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"1"
+					]
+				},
+				{
+					"label": "contains a quote",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE positionCaseInsensitiveUTF8(toString(`name`), '''') > 0\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"4"
+					]
+				},
+				{
+					"label": "contains in a date",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE positionCaseInsensitiveUTF8(toString(`created`), '2026-10') > 0\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"1",
+						"4"
+					]
+				},
+				{
+					"label": "equals a number",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE `id` = 2\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"2"
+					]
+				},
+				{
+					"label": "equals text",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE toString(`name`) = 'Alpha'\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"1"
+					]
+				},
+				{
+					"label": "number column, text value",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE toString(`id`) = 'x'\nORDER BY 1 ASC NULLS LAST",
+					"ids": []
+				},
+				{
+					"label": "not equal keeps NULL",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE (`name` IS NULL OR NOT (toString(`name`) = 'beta'))\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"1",
+						"3",
+						"4"
+					]
+				},
+				{
+					"label": "is NULL",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE `name` IS NULL\nORDER BY 1 ASC NULLS LAST",
+					"ids": [
+						"3"
+					]
+				},
+				{
+					"label": "is not NULL, descending",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE `name` IS NOT NULL\nORDER BY 1 DESC NULLS LAST",
+					"ids": [
+						"4",
+						"2",
+						"1"
+					]
+				},
+				{
+					"label": "filters combine with AND",
+					"sql": "SELECT * FROM (\nSELECT 1 AS id, 'Alpha' AS name, toDate('2026-10-22') AS created\nUNION ALL SELECT 2, 'beta', toDate('2025-01-05')\nUNION ALL SELECT 3, NULL, NULL\nUNION ALL SELECT 4, 'it\\'s', toDate('2026-10-01')\n) lq_view\nWHERE `name` IS NOT NULL\n  AND (`id` IS NULL OR NOT (`id` = 1))\nORDER BY 1 DESC NULLS LAST",
+					"ids": [
+						"4",
+						"2"
+					]
+				}
+			]
 		}
 	}
 }

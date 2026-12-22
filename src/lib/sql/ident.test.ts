@@ -75,3 +75,14 @@ describe("Redis arguments", () => {
 		expect(redisPreview("cfg", "string")).toBe("GET cfg");
 	});
 });
+
+describe("quoteIdent for ClickHouse", () => {
+	it("keeps the case bare and escapes the rest with backslashes", () => {
+		expect(quoteIdent("UserEvents", "clickhouse")).toBe("UserEvents");
+		expect(quoteIdent("final", "clickhouse")).toBe("`final`");
+		expect(quoteIdent("order", "clickhouse")).toBe("`order`");
+		expect(quoteIdent("a b", "clickhouse")).toBe("`a b`");
+		expect(quoteIdent("a`b\\c", "clickhouse")).toBe("`a\\`b\\\\c`");
+		expect(previewQuery("web", "hits", "clickhouse")).toBe("SELECT * FROM web.hits LIMIT 200");
+	});
+});

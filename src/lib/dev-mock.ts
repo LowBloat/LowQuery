@@ -39,6 +39,7 @@ const profiles: ConnectionProfile[] = [
 		user: "app",
 		datacenter: "dc1",
 	},
+	{ ...emptyProfile("clickhouse"), id: "ch1", name: "Web analytics", host: "ch.internal", port: 8443, database: "web", user: "analyst", sslMode: "require" },
 ];
 
 // tnsnames.ora entries as the backend reports them (see internal/drivers/oracle/tns.go).
@@ -280,6 +281,84 @@ function executeCql(sql: string, maxRows: number): ExecResult {
 		return { ...base, columns: null, rows: [] };
 	}
 	return { ...base, columns: null, rows: [] };
+}
+
+// ---- ClickHouse --------------------------------------------------------------
+
+const CH_OBJECTS = [
+	{ name: "hits", kind: "table" },
+	{ name: "sessions", kind: "table" },
+	{ name: "top_pages", kind: "view" },
+	{ name: "hits_per_hour", kind: "matview" },
+	{ name: "countries", kind: "dictionary" },
+];
+
+const chCol = (name: string, typeName: string, primaryKey = false, defaultValue: string | null = null): DbColumn => ({
+	name,
+	typeName,
+	nullable: typeName.includes("Nullable("),
+	primaryKey,
+	defaultValue,
+});
+
+const CH_COLUMNS: DbColumn[] = [
+	chCol("site_id", "UInt32", true),
+	chCol("at", "DateTime64(3, 'UTC')", true, "now64(3)"),
+	chCol("url", "String"),
+	chCol("country", "LowCardinality(String)"),
+	chCol("referrer", "Nullable(String)"),
+	chCol("tags", "Array(String)"),
+	chCol("props", "Map(String, String)"),
+	chCol("day", "Date", false, "MATERIALIZED toDate(at)"),
+];
+
+const CH_HITS: (string | null)[][] = Array.from({ length: 240 }, (_, i) => [
+	String(1 + (i % 3)),
+	`2026-12-${String(1 + (i % 20)).padStart(2, "0")} 0${i % 10}:15:30.${String(100 + i)}`,
+	`/products/${1000 + i * 7}`,
+	["BR", "US", "PT", "DE"][i % 4],
+	i % 3 === 0 ? null : "https://search.example/",
+	i % 2 === 0 ? "['new','mobile']" : "[]",
+	`{'plan':'${i % 5 === 0 ? "pro" : "free"}'}`,
+]);
+
+const CH_HITS_DDL = `CREATE TABLE web.hits
+(
+    \`site_id\` UInt32,
+    \`at\` DateTime64(3, 'UTC') DEFAULT now64(3),
+    \`url\` String,
+    \`country\` LowCardinality(String),
+    \`referrer\` Nullable(String),
+    \`tags\` Array(String),
+    \`props\` Map(String, String),
+    \`day\` Date MATERIALIZED toDate(at)
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMM(at)
+ORDER BY (site_id, at)
+SETTINGS index_granularity = 8192;
+`;
+
+function executeClickHouse(sql: string, maxRows: number): ExecResult {
+	const s = sql.trim().toLowerCase();
+	const base = { truncated: false, rowsAffected: null, notices: [], inTransaction: false, elapsedMs: 6, editable: null, readOnlyReason: null };
+	if (!s.startsWith("select") && !s.startsWith("with")) return { ...base, columns: null, rows: [] };
+	const reason =
+		"ClickHouse tables have no unique key, so LowQuery can't tell which row a cell belongs to. Change rows with ALTER TABLE ... UPDATE or DELETE FROM.";
+	if (!/\bfrom\s+(web\.)?hits\b/.test(s)) {
+		return { ...base, readOnlyReason: reason, columns: [{ name: "count()", typeName: "UInt64", kind: "number" }], rows: [["18446744073709551615"]] };
+	}
+	const limit = Number(/\blimit\s+(\d+)/.exec(s)?.[1] ?? CH_HITS.length);
+	const rows = CH_HITS.slice(0, limit);
+	const kinds = ["number", "temporal", "text", "text", "text", "other", "other"] as const;
+	return {
+		...base,
+		readOnlyReason: reason,
+		truncated: maxRows > 0 && rows.length > maxRows,
+		// MATERIALIZED columns are not part of SELECT *.
+		columns: CH_COLUMNS.slice(0, 7).map((c, i) => ({ name: c.name, typeName: c.typeName, kind: kinds[i] })),
+		rows: maxRows > 0 ? rows.slice(0, maxRows) : rows,
+	};
 }
 
 function execute(sql: string, maxRows: number): ExecResult {
@@ -539,6 +618,7 @@ export function installDevMock() {
 	let n = 0;
 	const sessionEngines = new Map<string, string>();
 	const isCql = (args: Record<string, any>) => sessionEngines.get(args.sessionId) === "cassandra";
+	const isCh = (args: Record<string, any>) => sessionEngines.get(args.sessionId) === "clickhouse";
 	setMockHandler(async (cmd, payload) => {
 		const args = (payload ?? {}) as Record<string, any>;
 		await new Promise((r) => setTimeout(r, 120));
@@ -570,13 +650,14 @@ export function installDevMock() {
 					profileId: p.id,
 					engine: p.engine,
 					serverVersion:
-						p.engine === "postgres" ? "PostgreSQL 17.2" : p.engine === "cassandra" ? "Cassandra 5.0.2" : "Oracle 23.6.0.24.10",
+						p.engine === "postgres" ? "PostgreSQL 17.2" : p.engine === "cassandra" ? "Cassandra 5.0.2" : p.engine === "clickhouse" ? "ClickHouse 25.8.2.29" : "Oracle 23.6.0.24.10",
 					currentUser: p.user,
-					currentSchema: p.engine === "postgres" ? "public" : p.engine === "cassandra" ? p.database || null : p.user,
+					currentSchema: p.engine === "postgres" ? "public" : p.engine === "cassandra" || p.engine === "clickhouse" ? p.database || null : p.user,
 					autocommit: true,
 				};
 			}
 			case "execute":
+				if (isCh(args)) return executeClickHouse(args.request.sql, args.request.maxRows);
 				return sessionEngines.get(args.sessionId) === "cassandra"
 					? executeCql(args.request.sql, args.request.maxRows)
 					: execute(args.request.sql, args.request.maxRows);
@@ -609,9 +690,11 @@ export function installDevMock() {
 				return { created: args.keys.length, passwords };
 			}
 			case "list_schemas":
+				if (isCh(args)) return ["default", "web", "INFORMATION_SCHEMA", "information_schema", "system"];
 				return isCql(args) ? CQL_KEYSPACES : ["public", "sales", "audit", "information_schema", "pg_catalog"];
 			case "list_objects":
 				if (isCql(args)) return args.schema === "shop" ? CQL_OBJECTS : [];
+				if (isCh(args)) return args.schema === "web" ? CH_OBJECTS : [];
 				return [
 					{ name: "customers", kind: "table" },
 					{ name: "orders", kind: "table" },
@@ -621,6 +704,7 @@ export function installDevMock() {
 					{ name: "recalc_balance(integer)", kind: "function" },
 				];
 			case "list_columns":
+				if (isCh(args)) return CH_COLUMNS;
 				return isCql(args) ? (CQL_COLUMNS[args.table] ?? []) : (TABLE_COLUMNS[args.table] ?? CUSTOMER_COLUMNS);
 			case "plugin:dialog|save":
 				return `C:/Users/demo/Documents/${args.options?.defaultPath ?? "export.sql"}`;
@@ -655,6 +739,7 @@ export function installDevMock() {
 			case "read_sql_file":
 				return "-- dump\nCREATE TABLE t (id int);\nINSERT INTO t VALUES (1);\nINSERT INTO t VALUES (2);\n";
 			case "object_ddl":
+				if (isCh(args) && args.name === "hits") return CH_HITS_DDL;
 				return isCql(args) && args.name === "events" ? CQL_EVENTS_DDL : args.name === "customers" ? CUSTOMERS_DDL : `-- ${args.kind} ${args.schema}.${args.name}
 CREATE ${args.kind.toUpperCase()} ${args.schema}.${args.name} ...;
 `;

@@ -4,8 +4,21 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Added
+- **ClickHouse.** Connect to self-hosted servers and ClickHouse Cloud over the HTTP interface (port 8123, or 8443 with TLS), with user, password in the system keychain, starting database and TLS.
+  - **Exact values, written by the server:** integers up to 256 bits, decimals, `DateTime64` with its precision, and arrays, maps and tuples as literals that can be pasted back. The row limit is applied by the server, and cancel sends `KILL QUERY`.
+  - **Editor:** ClickHouse highlighting, completion for its functions, table engines and types, and its script rules (`$tag$` strings, backslash escapes, nested and `#` comments). `USE`, `SET` and temporary tables last for the tab.
+  - **Schema browser:** databases, tables, views, materialized views and dictionaries. Create and edit tables in the designer (engine `MergeTree`, sorting key, `Nullable` types, `DEFAULT`, `MATERIALIZED` and `ALIAS` columns), add indexes, rename, duplicate, empty and drop, and show any object's DDL.
+  - **Export and import:** a SQL script that recreates a database with its views, dictionaries and rows, CSV or JSON; imports send blocks of 10,000 rows.
+  - **AI agents (MCP):** read-only connections run with `readonly = 1`, so the server itself refuses changes; table and column search, and `EXPLAIN` with the parts and granules read.
+  - Connections are imported from DBeaver and DataGrip.
+  - Results are read-only: ClickHouse tables have no unique key to tell rows apart.
+
 ### Changed
 - The theme takes its colors from the LowQuery logo: blue instead of the green it shared with LowNotes, in the light and dark themes, backgrounds and borders included. In the editor, keywords are now blue and numbers green.
+
+### Fixed
+- The import dialog no longer promises a transaction for Cassandra tables, which have none: an error leaves the rows already inserted.
 
 ## [0.7.0] - 2026-12-18
 

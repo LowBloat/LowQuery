@@ -8,15 +8,16 @@ import "encoding/json"
 type Engine string
 
 const (
-	Postgres  Engine = "postgres"
-	Oracle    Engine = "oracle"
-	MySQL     Engine = "mysql"
-	MariaDB   Engine = "mariadb"
-	SQLServer Engine = "sqlserver"
-	SQLite    Engine = "sqlite"
-	Redis     Engine = "redis"
-	Cassandra Engine = "cassandra"
-	MongoDB   Engine = "mongodb"
+	Postgres   Engine = "postgres"
+	Oracle     Engine = "oracle"
+	MySQL      Engine = "mysql"
+	MariaDB    Engine = "mariadb"
+	SQLServer  Engine = "sqlserver"
+	SQLite     Engine = "sqlite"
+	Redis      Engine = "redis"
+	Cassandra  Engine = "cassandra"
+	MongoDB    Engine = "mongodb"
+	ClickHouse Engine = "clickhouse"
 )
 
 // SslMode holds the libpq `sslmode` values that make sense for a desktop
@@ -63,7 +64,7 @@ type ConnectionProfile struct {
 	// PostgreSQL, MySQL, SQL Server: database. Oracle: service name or SID.
 	// SQLite: path of the database file. Redis: logical database index.
 	// Cassandra: default keyspace (optional). MongoDB: database to start in
-	// (test when empty).
+	// (test when empty). ClickHouse: database to start in (optional).
 	Database          string            `json:"database"`
 	User              string            `json:"user"`
 	SavePassword      bool              `json:"savePassword"`

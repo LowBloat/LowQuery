@@ -281,3 +281,22 @@ describe("splitStatements (MongoDB)", () => {
 		expect(texts(sql, "mongodb")).toEqual(['db.a.find({s: "a;(b", r: /x[;)]\\/y/i, t: \'}\'})', "db.b.find()"]);
 	});
 });
+
+describe("splitStatements (ClickHouse)", () => {
+	it("reads backslash escapes in strings and names", () => {
+		const sql = "select 'it\\'s; a', \"a\\\";b\", `c\\`;d`; select 'x''y;'";
+		expect(texts(sql, "clickhouse")).toEqual(["select 'it\\'s; a', \"a\\\";b\", `c\\`;d`", "select 'x''y;'"]);
+	});
+
+	it("skips --, //, # and nested block comments", () => {
+		const sql = "select 1 // a;\n, 2 -- b;\n, 3 # c;\n, 4 /* d; /* e; */ f; */;\n#!x;\nselect 5";
+		const [one, two, ...rest] = texts(sql, "clickhouse");
+		expect(one).toContain("f; */");
+		expect(two).toBe("select 5");
+		expect(rest).toEqual([]);
+	});
+
+	it("keeps heredocs whole", () => {
+		expect(texts("select $a$ it's; $b$ ; $a$; select 2", "clickhouse")).toEqual(["select $a$ it's; $b$ ; $a$", "select 2"]);
+	});
+});
