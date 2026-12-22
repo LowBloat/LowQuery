@@ -4,6 +4,9 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Changed
+- The theme takes its color from the LowQuery logo: blue instead of the green it shared with LowNotes, in the light and dark themes. In the editor, keywords are now blue and numbers green.
+
 ## [0.7.0] - 2026-12-18
 
 ### Added
