@@ -35,6 +35,9 @@ const (
 	// grace is the time a cancelled call gets to stop before its session is
 	// dropped.
 	grace = 5 * time.Second
+	// cancelRetry is the wait before a cancel request is sent again; it
+	// doubles each time.
+	cancelRetry = 100 * time.Millisecond
 )
 
 const (
@@ -604,8 +607,12 @@ func withGrace(fn func(ctx context.Context) error) error {
 
 // bounded runs work until the time limit or a cancel request; then asks
 // the session to cancel and gives it grace to stop. healthy says whether
-// the session is still usable.
+// the session is still usable. A call cancelled before it gets here does not
+// run.
 func (s *server) bounded(session drivers.Session, c *callCancel, work func(ctx context.Context) error) (err error, healthy bool) {
+	if c.isCancelled() {
+		return s.limitError(false), true
+	}
 	ctx, stop := context.WithCancel(context.Background())
 	defer stop()
 	done := make(chan error, 1)
@@ -621,16 +628,22 @@ func (s *server) bounded(session drivers.Session, c *callCancel, work func(ctx c
 	case <-c.done:
 	}
 	err = s.limitError(timedOut)
-	cancelled := withGrace(session.Cancel) == nil
-	stopped := false
-	if cancelled {
+	if withGrace(session.Cancel) != nil {
+		return err, false
+	}
+	// Between two statements of the call there is nothing to cancel, and the
+	// request is lost: ask again until the work stops.
+	giveUp := time.After(grace)
+	for wait := cancelRetry; ; wait *= 2 {
 		select {
 		case <-done:
-			stopped = true
-		case <-time.After(grace):
+			return err, true
+		case <-giveUp:
+			return err, false
+		case <-time.After(wait):
+			_ = withGrace(session.Cancel)
 		}
 	}
-	return err, stopped
 }
 
 // open opens the agent session of profile under the time limit.

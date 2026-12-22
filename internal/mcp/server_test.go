@@ -449,6 +449,83 @@ func TestConcurrentCallsAndCancel(t *testing.T) {
 	}
 }
 
+// endless is a query that only stops when it is interrupted.
+const endless = "with recursive c(x) as (select 1 union all select x + 1 from c) select count(*) from c"
+
+// closeSession closes the agent session of a connection, if open, so that
+// Windows can delete its file.
+func closeSession(s *server, id string) {
+	if session := s.slot(id).session; session != nil {
+		_ = session.Close()
+	}
+}
+
+// A cancel request that arrives before the call has the session finds
+// nothing running, so the call must not start at all.
+func TestCancelBeforeTheCallStarts(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.db")
+	makeDB(t, a)
+	writeProfiles(t, dir, sqliteProfile("a", "A", a, accessWrite))
+	s := newServer(dir, 30*time.Second)
+	t.Cleanup(func() { closeSession(s, "a") })
+	args := func(sql string) map[string]any { return map[string]any{"connection": "a", "sql": sql} }
+	s.call("query", args("select 1"), newCancel())
+	session := s.slot("a").session
+
+	c := newCancel()
+	c.cancel()
+	started := time.Now()
+	s.call("query", args(endless), c)
+	if took := time.Since(started); took > grace/2 {
+		t.Fatalf("the cancelled query ran for %v", took)
+	}
+	s.call("execute", args("DELETE FROM users"), c)
+	if n := scalarOf(t, a, "select count(*) from users"); n != "3" {
+		t.Fatalf("the cancelled DELETE ran: %s rows left", n)
+	}
+	if session == nil || s.slot("a").session != session {
+		t.Fatal("the session was not kept")
+	}
+	log, err := ReadRecent(dir, 2)
+	if err != nil || len(log) != 2 {
+		t.Fatalf("log: %+v, %v", log, err)
+	}
+	for _, e := range log {
+		if e.OK || e.Error == nil || !strings.Contains(*e.Error, "The client cancelled the call.") {
+			t.Fatalf("log entry: %+v", e)
+		}
+	}
+}
+
+// A cancel request between two statements of a call finds nothing running
+// either: the server asks again once the next statement runs.
+func TestCancelBetweenStatements(t *testing.T) {
+	dir := t.TempDir()
+	a := filepath.Join(dir, "a.db")
+	makeDB(t, a)
+	profile := sqliteProfile("a", "A", a, accessRead)
+	s := newServer(dir, 30*time.Second)
+	t.Cleanup(func() { closeSession(s, "a") })
+	c := newCancel()
+	started := time.Now()
+	err := s.run(profile, kindRead, c, func(ctx context.Context, session drivers.Session) error {
+		c.cancel()
+		time.Sleep(50 * time.Millisecond) // the first cancel request goes by
+		_, err := execOn(ctx, session, endless)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "The client cancelled the call.") {
+		t.Fatalf("error: %v", err)
+	}
+	if took := time.Since(started); took > grace/2 {
+		t.Fatalf("the cancelled query ran for %v", took)
+	}
+	if s.slot("a").session == nil {
+		t.Fatal("the session was not kept")
+	}
+}
+
 func TestReadOnlySqliteOpensTheFileReadOnly(t *testing.T) {
 	dir := t.TempDir()
 	db := filepath.Join(dir, "my db.sqlite")

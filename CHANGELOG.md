@@ -4,6 +4,9 @@ All notable changes to LowQuery are documented here. The format follows [Keep a 
 
 ## [Unreleased]
 
+### Fixed
+- **AI agents (MCP): a call cancelled before it starts no longer runs.** A cancel request that arrived before the query reached the database was lost: the query ran for up to 5 more seconds and the connection was reopened, and a quick statement of `execute` could still be applied.
+
 ## [0.8.0] - 2026-12-22
 
 ### Added

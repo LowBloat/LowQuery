@@ -173,12 +173,18 @@ func (e *e2e) value(sql string) *string {
 // onRead runs op on the agent's session of the read connection, as tools do.
 func (e *e2e) onRead(kind callKind, op func(ctx context.Context, s drivers.Session) error) error {
 	e.t.Helper()
+	return e.onReadUntil(newCancel(), kind, op)
+}
+
+// onReadUntil is onRead with a cancel request of the caller.
+func (e *e2e) onReadUntil(c *callCancel, kind callKind, op func(ctx context.Context, s drivers.Session) error) error {
+	e.t.Helper()
 	all, err := e.server.agentProfiles()
 	if err != nil {
 		e.t.Fatal(err)
 	}
 	i := slices.IndexFunc(all, func(p model.ConnectionProfile) bool { return p.ID == e.ro })
-	return e.server.run(all[i], kind, newCancel(), func(ctx context.Context, s drivers.Session) error {
+	return e.server.run(all[i], kind, c, func(ctx context.Context, s drivers.Session) error {
 		return op(ctx, s)
 	})
 }
@@ -222,6 +228,36 @@ func (e *e2e) checkTimeLimit(connection, tool, slow, quick string) {
 	r = e.short.call("query", e.named(map[string]any{"connection": connection, "sql": quick}))
 	if isErr(r) {
 		e.t.Fatalf("after the time limit: %s", textOf(r))
+	}
+}
+
+// checkCancelBetweenStatements cancels a call while none of its statements
+// runs: the next one, slow, is stopped, and the session keeps working.
+func (e *e2e) checkCancelBetweenStatements(slow string) {
+	e.t.Helper()
+	session := e.server.slot(e.ro).session
+	c := newCancel()
+	started := time.Now()
+	err := e.onReadUntil(c, kindRead, func(ctx context.Context, s drivers.Session) error {
+		c.cancel()
+		time.Sleep(50 * time.Millisecond) // the first cancel request goes by
+		_, err := execOn(ctx, s, slow)
+		return err
+	})
+	if err == nil || !strings.Contains(err.Error(), "The client cancelled the call.") {
+		e.t.Fatalf("%s: %v", slow, err)
+	}
+	if took := time.Since(started); took >= grace {
+		e.t.Fatalf("%s took %s", slow, took)
+	}
+	if session == nil || e.server.slot(e.ro).session != session {
+		e.t.Fatal("the session was not kept")
+	}
+	if err := e.onRead(kindRead, func(ctx context.Context, s drivers.Session) error {
+		_, err := execOn(ctx, s, "SELECT 1")
+		return err
+	}); err != nil {
+		e.t.Fatalf("after the cancel: %v", err)
 	}
 }
 
@@ -618,6 +654,7 @@ func TestMCPPostgresServer(t *testing.T) {
 		}
 	}, func(e *e2e) {
 		e.checkTimeLimit(e.ro, "query", "SELECT pg_sleep(30)", pgSpec.quick)
+		e.checkCancelBetweenStatements("SELECT pg_sleep(30)")
 	})
 }
 
@@ -714,6 +751,7 @@ func TestMCPMySQLServer(t *testing.T) {
 			t.Fatal(m)
 		}
 		e.checkTimeLimit(e.ro, "query", "SELECT SLEEP(30)", mysqlSpec.quick)
+		e.checkCancelBetweenStatements("SELECT SLEEP(30)")
 	})
 }
 
